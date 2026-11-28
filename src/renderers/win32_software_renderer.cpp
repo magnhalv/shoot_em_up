@@ -841,7 +841,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             attr.light_intensity[2] = 1.0f;
 
             Texture* texture = get_texture(entry->texture_id);
-            attr.texture = &texture->mip_levels[0];
+            attr.texture = texture;
             attr.uv[0] = entry->uv[0];
             attr.uv[1] = entry->uv[1];
             attr.uv[2] = entry->uv[2];
@@ -874,7 +874,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             render_mesh_gambetta( //
                 &entry->model,    //
                 entry->instances, //
-                &texture->mip_levels[0], entry->model.texture_wrap_mode, group->lights.to_array(),
+                texture, entry->model.texture_wrap_mode, group->lights.to_array(),
                 entry->world_to_view,   //
                 entry->view_to_clip,    //
                 entry->camera_position, //

@@ -72,7 +72,7 @@ struct TriangleAttribute {
     // TODO: This is bad. Figure out something.
     bool hasLight;
     StackArray<f32, 3> light_intensity;
-    Bitmap* texture;
+    Texture* texture;
     TextureWrapMode texture_wrap_mode;
     vec2 uv[3];
 };
@@ -521,9 +521,10 @@ auto inline rasterize_triangle_filled_gambetta(
 }
 
 // Assuming clamping here
-auto inline get_texel_bilinear_linear1(Bitmap* texture, TextureWrapMode wrap_mode, vec2 uv) -> vec4 {
-    f32 tx = (uv.x * texture->width) - .5f;
-    f32 ty = (uv.y * texture->height) - .5f;
+auto inline get_texel_bilinear_linear1(Texture* texture, TextureWrapMode wrap_mode, vec2 uv) -> vec4 {
+    Bitmap* bitmap = &texture->mip_levels[0];
+    f32 tx = (uv.x * bitmap->width) - .5f;
+    f32 ty = (uv.y * bitmap->height) - .5f;
     f32 fx = get_fraction_f32(tx);
     f32 fy = get_fraction_f32(ty);
 
@@ -533,22 +534,26 @@ auto inline get_texel_bilinear_linear1(Bitmap* texture, TextureWrapMode wrap_mod
     i32 y1 = y0 + 1;
 
     if (wrap_mode == TextureWrapMode__Repeat) {
-        x0 %= texture->width;
-        y0 %= texture->height;
-        x1 %= texture->width;
-        y1 %= texture->height;
+        x0 %= bitmap->width;
+        y0 %= bitmap->height;
+        x1 %= bitmap->width;
+        y1 %= bitmap->height;
     }
 
-    vec4 t00 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)texture->data + (texture->pitch * y0)) + x0));
-    vec4 t10 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)texture->data + (texture->pitch * y0)) + x1));
-    vec4 t01 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)texture->data + (texture->pitch * y1)) + x0));
-    vec4 t11 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)texture->data + (texture->pitch * y1)) + x1));
+    vec4 t00 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)bitmap->data + (bitmap->pitch * y0)) + x0));
+    vec4 t10 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)bitmap->data + (bitmap->pitch * y0)) + x1));
+    vec4 t01 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)bitmap->data + (bitmap->pitch * y1)) + x0));
+    vec4 t11 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)bitmap->data + (bitmap->pitch * y1)) + x1));
 
     vec4 result = lerp(      //
         lerp(t00, fx, t10),  //
         fy,                  //
         lerp(t01, fx, t11)); //
     return result;
+}
+
+auto inline triangle_area(vec3 P0, vec3 P1, vec3 P2) {
+    return ((P0.y - P2.y) * (P1.x - P2.x)) + ((P1.y - P2.y) * (P2.x - P0.x));
 }
 
 auto inline rasterize_triangle(vec3 P0, vec3 P1, vec3 P2, vec4 color, TriangleAttribute attr, Rectangle2i clip_rect,
@@ -579,6 +584,7 @@ auto inline rasterize_triangle(vec3 P0, vec3 P1, vec3 P2, vec4 color, TriangleAt
     const f32 f12_x0y0 = ((y1 - y2) * x0) + ((x2 - x1) * y0) + (x1 * y2) - (x2 * y1);
     const f32 f20_x1y1 = ((y2 - y0) * x1) + ((x0 - x2) * y1) + (x2 * y0) - (x0 * y2);
     const f32 f01_x2y2 = ((y0 - y1) * x2) + ((x1 - x0) * y2) + (x0 * y1) - (x1 * y0);
+    const f32 A = ((y0 - y2) * (x1 - x2)) + ((y1 - y2) * (x2 - x0));
 
     // Offscreen-point. Used to determine whether the triangel should draw its edge or not, Useful when shared with another triangle.
     const f32 f12_osp = ((y1 - y2) * -1.0f) + ((x2 - x1) * -1.0f) + (x1 * y2) - (x2 * y1);
@@ -601,43 +607,53 @@ auto inline rasterize_triangle(vec3 P0, vec3 P1, vec3 P2, vec4 color, TriangleAt
         I1 = attr.light_intensity[1] * z1;
         I2 = attr.light_intensity[2] * z2;
     }
+
+    // {
+    //     f32 sx = (f32)x + 0.5f;
+    //     f32 sy = (f32)y + 0.5f;
+    //     f32 a = 0; // 12
+    //     {
+    //         f32 f12_xy = ((y1 - y2) * sx) + ((x2 - x1) * sy) + (x1 * y2) - (x2 * y1);
+    //         a = f12_xy / f12_x0y0;
+    //     }
+    //     f32 b = 0; // 20
+    //     {
+    //         f32 f20_xy = ((y2 - y0) * sx) + ((x0 - x2) * sy) + (x2 * y0) - (x0 * y2);
+    //         b = f20_xy / f20_x1y1;
+    //     }
+    //     f32 g = 0; // 01
+    //     {
+    //         f32 f01_xy = ((y0 - y1) * sx) + ((x1 - x0) * sy) + (x0 * y1) - (x1 * y0);
+    //         g = f01_xy / f01_x2y2;
+    //     }
+    // }
+
     for (i32 y = y_min; y < y_max; y++) {
         for (i32 x = x_min; x < x_max; x++) {
             // Check if the center of the pixel fits the coverage
-            f32 sx = (f32)x + 0.5f;
-            f32 sy = (f32)y + 0.5f;
-            f32 a = 0; // 12
-            {
-                f32 f12_xy = ((y1 - y2) * sx) + ((x2 - x1) * sy) + (x1 * y2) - (x2 * y1);
-                a = f12_xy / f12_x0y0;
-            }
-            f32 b = 0; // 20
-            {
-                f32 f20_xy = ((y2 - y0) * sx) + ((x0 - x2) * sy) + (x2 * y0) - (x0 * y2);
-                b = f20_xy / f20_x1y1;
-            }
-            f32 g = 0; // 01
-            {
-                f32 f01_xy = ((y0 - y1) * sx) + ((x1 - x0) * sy) + (x0 * y1) - (x1 * y0);
-                g = f01_xy / f01_x2y2;
-            }
+            f32 px = (f32)x + 0.5f;
+            f32 py = (f32)y + 0.5f;
+            f32 b1 = (((py - y2) * (x1 - x2)) + ((y1 - y2) * (x2 - px))) / A;
 
-            if (a >= 0 && b >= 0 && g >= 0) {
-                if ((a > 0 || f12_check > 0) && //
-                    (b > 0 || f20_check > 0) && //
-                    (g > 0 || f01_check > 0)    //
+            f32 b2 = (((py - y0) * (x2 - x0)) + ((y2 - y0) * (x0 - px))) / A;
+            f32 b3 = (((py - y1) * (x0 - x1)) + ((y0 - y1) * (x1 - px))) / A;
+
+            if (b1 >= 0 && b2 >= 0 && b3 >= 0) {
+                if ((b1 > 0 || f12_check > 0) && //
+                    (b2 > 0 || f20_check > 0) && //
+                    (b3 > 0 || f01_check > 0)    //
                 ) {
-                    f32 one_over_w = (a)*P0.z + (b)*P1.z + (g)*P2.z;
+                    f32 one_over_w = (b1)*P0.z + (b2)*P1.z + (b3)*P2.z;
                     vec4 c = color;
                     if (attr.texture) {
 
                         // Repeat why this is neccessary
-                        vec2 uv = (a * uv0) + (b * uv1) + (g * uv2);
+                        vec2 uv = (b1 * uv0) + (b2 * uv1) + (b3 * uv2);
                         uv.x = uv.x / one_over_w;
                         uv.y = uv.y / one_over_w;
                         c = get_texel_bilinear_linear1(attr.texture, attr.texture_wrap_mode, uv);
                     }
-                    f32 I = (a * I0 + b * I1 + g * I2) / one_over_w;
+                    f32 I = (b1 * I0 + b2 * I1 + b3 * I2) / one_over_w;
                     vec4 lighted_color = color_with_intensitity(I, c);
                     u32 packed_color = linear1_to_packed8x4_srgb255(lighted_color);
                     set_pixel_with_z_buffer(x, y, one_over_w, packed_color, clip_rect, buffer);
@@ -938,8 +954,8 @@ const Size MAX_TRIANGLE_COUNT = 512;
 
 auto inline render_mesh_gambetta( //
     TriMesh* mesh,
-    Array<MeshInstance> instances,                      //
-    Bitmap* texture, TextureWrapMode texture_wrap_mode, //
+    Array<MeshInstance> instances,                       //
+    Texture* texture, TextureWrapMode texture_wrap_mode, //
     Array<Light> lights,
     const mat4& world_to_view,                 //
     const mat4& view_to_clip,                  //
