@@ -42,6 +42,10 @@ inline ivec2 operator*(const ivec2& l, i32 r) {
     return { l.x * r, l.y * r };
 }
 
+inline ivec2 operator/(const ivec2& l, i32 r) {
+    return { l.x / r, l.y / r };
+}
+
 inline auto ivec2_swap(ivec2& a, ivec2& b) -> void {
     ivec2 temp = a;
     a = b;
@@ -88,6 +92,10 @@ inline vec2 operator*(const f32& l, const vec2& r) {
 
 inline vec2 operator*(const vec2& l, f32 r) {
     return { l.x * r, l.y * r };
+}
+
+inline vec2 operator/(const vec2& l, f32 r) {
+    return { l.x / r, l.y / r };
 }
 
 inline f32 dot(const vec2& l, const vec2& r) {

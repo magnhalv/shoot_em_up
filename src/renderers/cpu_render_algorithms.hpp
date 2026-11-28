@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdio>
 #include <math/math.hpp>
 #include <platform/platform.hpp>
@@ -520,11 +521,10 @@ auto inline rasterize_triangle_filled_gambetta(
     // render_line_gambetta_internal(P2, P0, packed_color, clip_rect, buffer, arena);
 }
 
-// Assuming clamping here
-auto inline get_texel_bilinear_linear1(Texture* texture, TextureWrapMode wrap_mode, vec2 uv) -> vec4 {
-    Bitmap* bitmap = &texture->mip_levels[0];
+auto inline tex_sample_bilinear(Bitmap* bitmap, TextureWrapMode wrap_mode, vec2 uv) -> vec4 {
     f32 tx = (uv.x * bitmap->width) - .5f;
     f32 ty = (uv.y * bitmap->height) - .5f;
+
     f32 fx = get_fraction_f32(tx);
     f32 fy = get_fraction_f32(ty);
 
@@ -552,60 +552,99 @@ auto inline get_texel_bilinear_linear1(Texture* texture, TextureWrapMode wrap_mo
     return result;
 }
 
-auto inline triangle_area(vec3 P0, vec3 P1, vec3 P2) {
+// Trilinear since we sample across mip maps in one dimension, and across the texture in 2 dimensions (uv)
+auto inline tex_sample_trilinear(Texture* texture, TextureWrapMode wrap_mode, vec2 uv, vec2 duv_dx, vec2 duv_dy) -> vec4 {
+
+    Bitmap* bitmap0 = &texture->mip_levels[0];
+
+    vec2 size = vec2((f32)bitmap0->width, (f32)bitmap0->height);
+    f32 duv_dx_mag = mag(duv_dx * size);
+    f32 duv_dy_mag = mag(duv_dy * size);
+
+    f32 D = hm::max(duv_dx_mag, duv_dy_mag);
+    D = hm::max(0.0000001f, D);
+    f32 k = log2f(D);
+
+    i32 max_mip_level = (i32)texture->mip_levels.count() - 1;
+    i32 k0 = clamp(floor_f32_to_i32(k), 0, max_mip_level);
+    i32 k1 = clamp(k0 + 1, 0, max_mip_level);
+
+    f32 t = get_fraction_f32(k);
+
+    Bitmap* b0 = &texture->mip_levels[k0];
+    Bitmap* b1 = &texture->mip_levels[k1];
+    vec4 c0 = tex_sample_bilinear(b0, wrap_mode, uv);
+    vec4 c1 = tex_sample_bilinear(b1, wrap_mode, uv);
+
+    return lerp(c0, t, c1);
+}
+
+auto inline triangle_area(vec3 P0, vec3 P1, vec3 P2) -> f32 {
     return ((P0.y - P2.y) * (P1.x - P2.x)) + ((P1.y - P2.y) * (P2.x - P0.x));
 }
 
-auto inline rasterize_triangle(vec3 P0, vec3 P1, vec3 P2, vec4 color, TriangleAttribute attr, Rectangle2i clip_rect,
+auto inline A_T_1(f32 px, f32 py, f32 x2, f32 y2, f32 x3, f32 y3) -> f32 {
+    return ((py - y3) * (x2 - x3)) + ((y2 - y3) * (x3 - px));
+}
+
+auto inline A_T_2(f32 px, f32 py, f32 x1, f32 y1, f32 x3, f32 y3) -> f32 {
+    return ((py - y1) * (x3 - x1)) + ((y3 - y1) * (x1 - px));
+}
+
+auto inline A_T_3(f32 px, f32 py, f32 x1, f32 y1, f32 x2, f32 y2) -> f32 {
+    return ((py - y2) * (x1 - x2)) + ((y1 - y2) * (x2 - px));
+}
+
+auto inline rasterize_triangle(vec3 P1, vec3 P2, vec3 P3, vec4 color, TriangleAttribute attr, Rectangle2i clip_rect,
     Framebuffer& buffer, MemoryArena* arena) -> void {
 
     // u32 packed_color = pack_color_8x4(color);
 
-    i32 x_min = floor_f32_to_i32(hm::min(P0.x, P1.x, P2.x));
-    i32 y_min = floor_f32_to_i32(hm::min(P0.y, P1.y, P2.y));
-    i32 x_max = ceil_f32_to_i32(hm::max(P0.x, P1.x, P2.x));
-    i32 y_max = ceil_f32_to_i32(hm::max(P0.y, P1.y, P2.y));
+    i32 x_min = floor_f32_to_i32(hm::min(P1.x, P2.x, P3.x));
+    i32 y_min = floor_f32_to_i32(hm::min(P1.y, P2.y, P3.y));
+    i32 x_max = ceil_f32_to_i32(hm::max(P1.x, P2.x, P3.x));
+    i32 y_max = ceil_f32_to_i32(hm::max(P1.y, P2.y, P3.y));
 
     x_min = hm::max(clip_rect.min_x, x_min);
     y_min = hm::max(clip_rect.min_y, y_min);
     x_max = hm::min(clip_rect.max_x, x_max);
     y_max = hm::min(clip_rect.max_y, y_max);
 
-    const f32 x0 = P0.x;
-    const f32 y0 = P0.y;
-    const f32 z0 = P0.z;
     const f32 x1 = P1.x;
     const f32 y1 = P1.y;
     const f32 z1 = P1.z;
     const f32 x2 = P2.x;
     const f32 y2 = P2.y;
     const f32 z2 = P2.z;
+    const f32 x3 = P3.x;
+    const f32 y3 = P3.y;
+    const f32 z3 = P3.z;
 
-    const f32 f12_x0y0 = ((y1 - y2) * x0) + ((x2 - x1) * y0) + (x1 * y2) - (x2 * y1);
-    const f32 f20_x1y1 = ((y2 - y0) * x1) + ((x0 - x2) * y1) + (x2 * y0) - (x0 * y2);
-    const f32 f01_x2y2 = ((y0 - y1) * x2) + ((x1 - x0) * y2) + (x0 * y1) - (x1 * y0);
-    const f32 A = ((y0 - y2) * (x1 - x2)) + ((y1 - y2) * (x2 - x0));
+    const f32 A = ((y1 - y3) * (x2 - x3)) + ((y2 - y3) * (x3 - x1));
 
+    const f32 f12_x0y0 = ((y2 - y3) * x1) + ((x3 - x2) * y1) + (x2 * y3) - (x3 * y2);
+    const f32 f20_x1y1 = ((y3 - y1) * x2) + ((x1 - x3) * y2) + (x3 * y1) - (x1 * y3);
+    const f32 f01_x2y2 = ((y1 - y2) * x3) + ((x2 - x1) * y3) + (x1 * y2) - (x2 * y1);
     // Offscreen-point. Used to determine whether the triangel should draw its edge or not, Useful when shared with another triangle.
-    const f32 f12_osp = ((y1 - y2) * -1.0f) + ((x2 - x1) * -1.0f) + (x1 * y2) - (x2 * y1);
-    const f32 f20_osp = ((y2 - y0) * -1.0f) + ((x0 - x2) * -1.0f) + (x2 * y0) - (x0 * y2);
-    const f32 f01_osp = ((y0 - y1) * -1.0f) + ((x1 - x0) * -1.0f) + (x0 * y1) - (x1 * y0);
+    const f32 f12_osp = ((y2 - y3) * -1.0f) + ((x3 - x2) * -1.0f) + (x2 * y3) - (x3 * y2);
+    const f32 f20_osp = ((y3 - y1) * -1.0f) + ((x1 - x3) * -1.0f) + (x3 * y1) - (x1 * y3);
+    const f32 f01_osp = ((y1 - y2) * -1.0f) + ((x2 - x1) * -1.0f) + (x1 * y2) - (x2 * y1);
 
     const f32 f12_check = f12_x0y0 * f12_osp;
     const f32 f20_check = f20_x1y1 * f20_osp;
     const f32 f01_check = f01_x2y2 * f01_osp;
 
-    const vec2 uv0 = attr.uv[0] * z0;
-    const vec2 uv1 = attr.uv[1] * z1;
-    const vec2 uv2 = attr.uv[2] * z2;
+    const vec2 uv0 = attr.uv[0] * z1;
+    const vec2 uv1 = attr.uv[1] * z2;
+    const vec2 uv2 = attr.uv[2] * z3;
 
     f32 I0 = 1.0f;
     f32 I1 = 1.0f;
     f32 I2 = 1.0f;
     if (attr.hasLight) {
-        I0 = attr.light_intensity[0] * z0;
-        I1 = attr.light_intensity[1] * z1;
-        I2 = attr.light_intensity[2] * z2;
+        I0 = attr.light_intensity[0] * z1;
+        I1 = attr.light_intensity[1] * z2;
+        I2 = attr.light_intensity[2] * z3;
     }
 
     // {
@@ -633,25 +672,49 @@ auto inline rasterize_triangle(vec3 P0, vec3 P1, vec3 P2, vec4 color, TriangleAt
             // Check if the center of the pixel fits the coverage
             f32 px = (f32)x + 0.5f;
             f32 py = (f32)y + 0.5f;
-            f32 b1 = (((py - y2) * (x1 - x2)) + ((y1 - y2) * (x2 - px))) / A;
-
-            f32 b2 = (((py - y0) * (x2 - x0)) + ((y2 - y0) * (x0 - px))) / A;
-            f32 b3 = (((py - y1) * (x0 - x1)) + ((y0 - y1) * (x1 - px))) / A;
+            // Calculate A_t / A for each coordinate, where b_t = A_t / A
+            f32 b1 = A_T_1(px, py, x2, y2, x3, y3) / A;
+            f32 b2 = A_T_2(px, py, x1, y1, x3, y3) / A;
+            f32 b3 = A_T_3(px, py, x1, y1, x2, y2) / A;
 
             if (b1 >= 0 && b2 >= 0 && b3 >= 0) {
                 if ((b1 > 0 || f12_check > 0) && //
                     (b2 > 0 || f20_check > 0) && //
                     (b3 > 0 || f01_check > 0)    //
                 ) {
-                    f32 one_over_w = (b1)*P0.z + (b2)*P1.z + (b3)*P2.z;
+
+                    f32 one_over_w = (b1)*P1.z + (b2)*P2.z + (b3)*P3.z;
                     vec4 c = color;
                     if (attr.texture) {
 
-                        // Repeat why this is neccessary
                         vec2 uv = (b1 * uv0) + (b2 * uv1) + (b3 * uv2);
+
+                        // Repeat why this is neccessary
                         uv.x = uv.x / one_over_w;
                         uv.y = uv.y / one_over_w;
-                        c = get_texel_bilinear_linear1(attr.texture, attr.texture_wrap_mode, uv);
+
+                        // Need du/dx, dv/dx, du/dy, dv/dy
+                        vec2 duv_dx = {};
+                        {
+
+                            f32 b1_x = A_T_1(px + 1.0f, py, x2, y2, x3, y3) / A;
+                            f32 b2_x = A_T_2(px + 1.0f, py, x1, y1, x3, y3) / A;
+                            f32 b3_x = A_T_3(px + 1.0f, py, x1, y1, x2, y2) / A;
+                            f32 one_over_w_x = (b1_x)*P1.z + (b2_x)*P2.z + (b3_x)*P3.z;
+                            vec2 uv_x = ((b1_x * uv0) + (b2_x * uv1) + (b3_x * uv2)) / one_over_w_x;
+                            duv_dx = uv_x - uv;
+                        }
+                        vec2 duv_dy = {};
+                        {
+                            f32 b1_y = A_T_1(px, py + 1.0f, x2, y2, x3, y3) / A;
+                            f32 b2_y = A_T_2(px, py + 1.0f, x1, y1, x3, y3) / A;
+                            f32 b3_y = A_T_3(px, py + 1.0f, x1, y1, x2, y2) / A;
+                            f32 one_over_w_y = (b1_y)*P1.z + (b2_y)*P2.z + (b3_y)*P3.z;
+                            vec2 uv_y = ((b1_y * uv0) + (b2_y * uv1) + (b3_y * uv2)) / one_over_w_y;
+                            duv_dy = uv_y - uv;
+                        }
+
+                        c = tex_sample_trilinear(attr.texture, attr.texture_wrap_mode, uv, duv_dx, duv_dy);
                     }
                     f32 I = (b1 * I0 + b2 * I1 + b3 * I2) / one_over_w;
                     vec4 lighted_color = color_with_intensitity(I, c);
