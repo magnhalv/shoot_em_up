@@ -634,9 +634,9 @@ auto inline rasterize_triangle(vec3 P1, vec3 P2, vec3 P3, vec4 color, TriangleAt
     const f32 f20_check = f20_x1y1 * f20_osp;
     const f32 f01_check = f01_x2y2 * f01_osp;
 
-    const vec2 uv0 = attr.uv[0] * z1;
-    const vec2 uv1 = attr.uv[1] * z2;
-    const vec2 uv2 = attr.uv[2] * z3;
+    const vec2 uv1 = attr.uv[0] * z1;
+    const vec2 uv2 = attr.uv[1] * z2;
+    const vec2 uv3 = attr.uv[2] * z3;
 
     f32 I0 = 1.0f;
     f32 I1 = 1.0f;
@@ -667,52 +667,54 @@ auto inline rasterize_triangle(vec3 P1, vec3 P2, vec3 P3, vec4 color, TriangleAt
     //     }
     // }
 
-    for (i32 y = y_min; y < y_max; y++) {
-        for (i32 x = x_min; x < x_max; x++) {
-            // Check if the center of the pixel fits the coverage
-            f32 px = (f32)x + 0.5f;
-            f32 py = (f32)y + 0.5f;
-            // Calculate A_t / A for each coordinate, where b_t = A_t / A
-            f32 b1 = A_T_1(px, py, x2, y2, x3, y3) / A;
-            f32 b2 = A_T_2(px, py, x1, y1, x3, y3) / A;
-            f32 b3 = A_T_3(px, py, x1, y1, x2, y2) / A;
+    // The differentiate of A_T_1, A_T_2, A_T_3
+    f32 db1_dx = (y3 - y2) / A;
+    f32 db1_dy = (x2 - x3) / A;
 
+    f32 db2_dx = (y1 - y3) / A;
+    f32 db2_dy = (x3 - x1) / A;
+
+    f32 db3_dx = (y2 - y1) / A;
+    f32 db3_dy = (x1 - x2) / A;
+
+    f32 px_min = (f32)x_min + 0.5f;
+    f32 py_min = (f32)y_min + 0.5f;
+
+    f32 b1_min = A_T_1(px_min, py_min, x2, y2, x3, y3) / A;
+    f32 b2_min = A_T_2(px_min, py_min, x1, y1, x3, y3) / A;
+    f32 b3_min = A_T_3(px_min, py_min, x1, y1, x2, y2) / A;
+
+    // uv(x) = f(x) / g(x) = ((b1 * uv1) + (b2 * uv2) + (b3 * uv3)) / ((b1*z1) + (b2*z2) + (b3*z3))
+    // Using the quotient rule, we get:
+    // uv'(x) = (f'(x)*g(x) - f(x)*g'(x)) / (g(x))^2
+    vec2 df_dx = (db1_dx * uv1) + (db2_dx * uv2) + (db3_dx * uv3);
+    vec2 df_dy = (db1_dy * uv1) + (db2_dy * uv2) + (db3_dy * uv3);
+    f32 dg_dx = (db1_dx * z1) + (db2_dx * z2) + (db3_dx * z3);
+    f32 dg_dy = (db1_dy * z1) + (db2_dy * z2) + (db3_dy * z3);
+
+    for (i32 y = y_min; y < y_max; y++) {
+        // Potentially we'll recompute b1, b2, b3 on every y to avoid floating point prectision drift
+        f32 b1 = b1_min;
+        f32 b2 = b2_min;
+        f32 b3 = b3_min;
+        for (i32 x = x_min; x < x_max; x++) {
             if (b1 >= 0 && b2 >= 0 && b3 >= 0) {
                 if ((b1 > 0 || f12_check > 0) && //
                     (b2 > 0 || f20_check > 0) && //
                     (b3 > 0 || f01_check > 0)    //
                 ) {
 
-                    f32 one_over_w = (b1)*P1.z + (b2)*P2.z + (b3)*P3.z;
+                    f32 one_over_w = (b1)*z1 + (b2)*z2 + (b3)*z3;
                     vec4 c = color;
                     if (attr.texture) {
 
-                        vec2 uv = (b1 * uv0) + (b2 * uv1) + (b3 * uv2);
+                        vec2 f = ((b1 * uv1) + (b2 * uv2) + (b3 * uv3));
+                        f32 g = (b1)*z1 + (b2)*z2 + (b3)*z3;
 
-                        // Repeat why this is neccessary
-                        uv.x = uv.x / one_over_w;
-                        uv.y = uv.y / one_over_w;
+                        vec2 duv_dx = ((df_dx * g) - (f * dg_dx)) / (g * g);
+                        vec2 duv_dy = ((df_dy * g) - (f * dg_dy)) / (g * g);
 
-                        // Need du/dx, dv/dx, du/dy, dv/dy
-                        vec2 duv_dx = {};
-                        {
-
-                            f32 b1_x = A_T_1(px + 1.0f, py, x2, y2, x3, y3) / A;
-                            f32 b2_x = A_T_2(px + 1.0f, py, x1, y1, x3, y3) / A;
-                            f32 b3_x = A_T_3(px + 1.0f, py, x1, y1, x2, y2) / A;
-                            f32 one_over_w_x = (b1_x)*P1.z + (b2_x)*P2.z + (b3_x)*P3.z;
-                            vec2 uv_x = ((b1_x * uv0) + (b2_x * uv1) + (b3_x * uv2)) / one_over_w_x;
-                            duv_dx = uv_x - uv;
-                        }
-                        vec2 duv_dy = {};
-                        {
-                            f32 b1_y = A_T_1(px, py + 1.0f, x2, y2, x3, y3) / A;
-                            f32 b2_y = A_T_2(px, py + 1.0f, x1, y1, x3, y3) / A;
-                            f32 b3_y = A_T_3(px, py + 1.0f, x1, y1, x2, y2) / A;
-                            f32 one_over_w_y = (b1_y)*P1.z + (b2_y)*P2.z + (b3_y)*P3.z;
-                            vec2 uv_y = ((b1_y * uv0) + (b2_y * uv1) + (b3_y * uv2)) / one_over_w_y;
-                            duv_dy = uv_y - uv;
-                        }
+                        vec2 uv = f / g;
 
                         c = tex_sample_trilinear(attr.texture, attr.texture_wrap_mode, uv, duv_dx, duv_dy);
                     }
@@ -722,7 +724,14 @@ auto inline rasterize_triangle(vec3 P1, vec3 P2, vec3 P3, vec4 color, TriangleAt
                     set_pixel_with_z_buffer(x, y, one_over_w, packed_color, clip_rect, buffer);
                 }
             }
+
+            b1 += db1_dx;
+            b2 += db2_dx;
+            b3 += db3_dx;
         }
+        b1_min += db1_dy;
+        b2_min += db2_dy;
+        b3_min += db3_dy;
     }
 }
 
