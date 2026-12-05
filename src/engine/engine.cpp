@@ -476,30 +476,30 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 auto* mesh = PushRenderElement(&group, RenderEntryTriMesh, 0);
                 generate_cube_mesh(&mesh->model, g_transient);
 
-                mesh->instances = Array<MeshInstance>::create(3, g_transient);
+                mesh->instances = Array<MeshInstance>::create(2, g_transient);
                 mesh->model.texture_id = TextureId{ .v = (i32)bitmap_id.value };
 
                 const vec3 up(0.0f, 1.0f, 0.0f);
                 const vec3 right(1.0f, 0.0f, 0.0f);
                 mesh->instances[0].transform.scale = vec3(1.0f, 1.0f, 1.0f);
-                mesh->instances[0].transform.position = vec3(-1.5, 0, 4);
+                mesh->instances[0].transform.position = vec3(0, 0, 4);
                 mesh->instances[0].transform.rotation = angle_axis((f32)app_input->t * 0.5f, up);
                 mesh->instances[0].colors = global_color_palette.to_array();
 
-                mesh->instances[1].transform.scale = vec3(1.0f, 1.0f, 1.0f);
-                mesh->instances[1].transform.position = vec3(1.5f, sqrt(2.0f) / 4, 4.0f);
-                mesh->instances[1].transform.rotation = angle_axis((f32)app_input->t * 0.5f, right);
-                mesh->instances[1].colors = global_color_palette.to_array();
+                // mesh->instances[1].transform.scale = vec3(1.0f, 1.0f, 1.0f);
+                // mesh->instances[1].transform.position = vec3(1.5f, sqrt(2.0f) / 4, 4.0f);
+                // mesh->instances[1].transform.rotation = angle_axis((f32)app_input->t * 0.5f, right);
+                // mesh->instances[1].colors = global_color_palette.to_array();
 
                 // Light
                 {
                     auto colors = Array<vec4>::create(1, *g_transient);
                     colors[0] = WHITE;
                     vec3 P = vec3(sin((f32)app_input->t) * 3.0f, 2.0f, 2.0f);
-                    mesh->instances[2].transform.scale = vec3(0.1f, 0.1f, 0.1f);
-                    mesh->instances[2].transform.position = P;
-                    mesh->instances[2].transform.rotation = angle_axis(0, up);
-                    mesh->instances[2].colors = colors;
+                    mesh->instances[1].transform.scale = vec3(0.1f, 0.1f, 0.1f);
+                    mesh->instances[1].transform.position = P;
+                    mesh->instances[1].transform.rotation = angle_axis(0, up);
+                    mesh->instances[1].colors = colors;
                     *group.lights.push() = PointLight(P, 1.0f);
                 }
 

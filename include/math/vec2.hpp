@@ -115,3 +115,8 @@ auto mag(const vec2& v) -> f32;
 inline auto ivec2_to_vec2(ivec2 iv) -> vec2 {
     return vec2(static_cast<f32>(iv.x), static_cast<f32>(iv.y));
 }
+
+inline auto lerp(const vec2& A, f32 t, const vec2& B) -> vec2 {
+    vec2 result = A * (1.0f - t) + B * t;
+    return result;
+}

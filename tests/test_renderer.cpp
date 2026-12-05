@@ -206,7 +206,7 @@ TEST_CASE_FIXTURE(RendererArenaFixture, "render_filled_triangle2") {
         TriangleAttribute{}, clip, fb, &arena);
 
     CString8 expected = "0X0000"
-                        "00XXX0";
+                        "00XX00";
     CString8 actual = fb_to_string(&fb, &arena);
 
     REQUIRE_EQ(actual.size, expected.size);

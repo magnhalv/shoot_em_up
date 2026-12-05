@@ -75,7 +75,7 @@ struct TriangleAttribute {
     StackArray<f32, 3> light_intensity;
     Texture* texture;
     TextureWrapMode texture_wrap_mode;
-    vec2 uv[3];
+    StackArray<vec2, 3> uv;
 };
 
 // TODO: Premultiplied alpha
@@ -876,10 +876,12 @@ auto inline clip_triangle_against_plane(                                //
             }
         }
 
+        // Nothing out, simply output the triangle and its attributes
         if (out_count == 0) {
             out_indices.push(triangle_indices);
             out_attrs.push(attr);
         }
+        // One vertice is out, so we have to create two new triangles
         else if (out_count == 1) {
             i32 a_idx = out_idx[0];
             i32 b_idx = (a_idx + 1) % Edge_Count;
@@ -888,20 +890,29 @@ auto inline clip_triangle_against_plane(                                //
             vec4 b = v[b_idx];
             vec4 c = v[c_idx];
 
+            vec2 a_uv = attr.uv[a_idx];
+            vec2 b_uv = attr.uv[b_idx];
+            vec2 c_uv = attr.uv[c_idx];
+
             // ab
             vec4 ab = {};
+            vec2 ab_uv = {};
             {
                 f32 d_a = ds[a_idx];
                 f32 d_b = ds[b_idx];
                 f32 t = -(d_a) / (d_b - d_a);
                 ab = lerp(a, t, b);
+                ab_uv = lerp(a_uv, t, b_uv);
             }
+
             vec4 ac = {};
+            vec2 ac_uv = {};
             {
                 f32 d_a = ds[a_idx];
                 f32 d_c = ds[c_idx];
                 f32 t = -(d_a) / (d_c - d_a);
                 ac = lerp(a, t, c);
+                ac_uv = lerp(a_uv, t, c_uv);
             }
 
             i32 start_idx = vertices.count();
@@ -924,9 +935,23 @@ auto inline clip_triangle_against_plane(                                //
             out_indices.push(ab_b_c_indices);
             // // ac -> ab -> c;
             out_indices.push(ac_ab_c_indices);
-            out_attrs.push(attr);
-            out_attrs.push(attr);
+
+            TriangleAttribute ab_b_c_attr = attr;
+            ab_b_c_attr.uv = {
+                ab_uv, //
+                b_uv,  //
+                c_uv   //
+            };
+            out_attrs.push(ab_b_c_attr);
+            TriangleAttribute ac_ab_c_attr = attr;
+            ac_ab_c_attr.uv = {
+                ac_uv, //
+                ab_uv, //
+                c_uv   //
+            };
+            out_attrs.push(ac_ab_c_attr);
         }
+        // Two vertices is out, so we have to create a single triangle
         else if (out_count == 2) {
             i32 a_idx = in_idx[0];
             i32 b_idx = (a_idx + 1) % Edge_Count;
@@ -936,26 +961,34 @@ auto inline clip_triangle_against_plane(                                //
             vec4 b = v[b_idx];
             vec4 c = v[c_idx];
 
-            vec4 b_new;
+            vec2 a_uv = attr.uv[a_idx];
+            vec2 b_uv = attr.uv[b_idx];
+            vec2 c_uv = attr.uv[c_idx];
+
+            vec4 ab;
+            vec2 ab_uv;
             // b'
             {
                 f32 d_a = ds[a_idx];
                 f32 d_b = ds[b_idx];
                 f32 t = -(d_a) / (d_b - d_a);
-                b_new = lerp(a, t, b);
+                ab = lerp(a, t, b);
+                ab_uv = lerp(a_uv, t, b_uv);
             }
-            vec4 c_new;
+            vec4 ac;
+            vec2 ac_uv;
             {
                 f32 d_a = ds[a_idx];
                 f32 d_c = ds[c_idx];
                 f32 t = -(d_a) / (d_c - d_a);
-                c_new = lerp(a, t, c);
+                ac = lerp(a, t, c);
+                ac_uv = lerp(a_uv, t, c_uv);
             }
 
             i32 start_idx = vertices.count();
             vertices.push(a);
-            vertices.push(b_new);
-            vertices.push(c_new);
+            vertices.push(ab);
+            vertices.push(ac);
 
             ivec3 a_bNew_cNew_indices = {
                 start_idx,     //
@@ -963,7 +996,13 @@ auto inline clip_triangle_against_plane(                                //
                 start_idx + 2  //
             };
             out_indices.push(a_bNew_cNew_indices);
-            out_attrs.push(attr);
+            TriangleAttribute new_attr = attr;
+            new_attr.uv = {
+                a_uv,  //
+                ab_uv, //
+                ac_uv  //
+            };
+            out_attrs.push(new_attr);
         }
         else if (out_count == 3) {
         }
