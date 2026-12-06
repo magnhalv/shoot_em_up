@@ -1,12 +1,11 @@
 #pragma once
 
-#include "core/memory.hpp"
-#include "core/stack_list.hpp"
-#include "math/util.hpp"
+#include <core/memory.hpp>
 #include <platform/platform.hpp>
 #include <platform/types.hpp>
 
 #include <math/transform.hpp>
+#include <math/util.hpp>
 #include <math/vec2.hpp>
 #include <math/vec3.hpp>
 #include <math/vec4.hpp>
@@ -15,6 +14,8 @@
 #include <core/list.hpp>
 
 #include <engine/hugin_file_formats.hpp>
+
+#include <renderers/light.hpp>
 
 // Move somewhere else
 //
@@ -35,41 +36,6 @@ typedef struct {
     vec2 tr;
     vec2 br;
 } Quadrilateral;
-
-enum LightKind : i32 {
-    LightKind__Point = 0,
-    LightKind__Ambient,
-    LightKind__Directional,
-};
-
-struct Light {
-    LightKind kind;
-    f32 I;
-    union {
-        struct {
-            vec3 P;
-        } point = {};
-
-        struct {
-            vec3 L;
-        } directional;
-
-        struct {
-        } ambient;
-    };
-};
-
-auto inline PointLight(vec3 P, f32 I) -> Light {
-    return Light{ .kind = LightKind__Point, .I = I, .point = { .P = P } };
-}
-
-auto inline DirectionalLight(vec3 L, f32 I) -> Light {
-    return Light{ .kind = LightKind__Directional, .I = I, .directional = { .L = L } };
-}
-
-auto inline AmbientLight(f32 I) -> Light {
-    return Light{ .kind = LightKind__Ambient, .I = I, .ambient = {} };
-}
 
 enum RenderGroupEntryType {                      //
     RenderCommands_RenderEntryClear,             //
@@ -194,14 +160,14 @@ struct TriMesh {
     Array<ivec3> triangles;
     Array<ivec3> normal_indicies;
     Array<ivec3> uv_indicies;
-
-    TextureWrapMode texture_wrap_mode;
-    TextureId texture_id;
 };
 
 struct MeshInstance {
+    TextureWrapMode texture_wrap_mode;
+    TextureId texture_id;
     Transform transform;
     Array<vec4> colors;
+    Material material;
 };
 
 struct RenderEntryTriMesh {

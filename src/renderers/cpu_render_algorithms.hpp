@@ -70,12 +70,17 @@ struct Texture {
 };
 
 struct TriangleAttribute {
-    // TODO: This is bad. Figure out something.
+    // TODO: Remove
     bool hasLight;
     StackArray<f32, 3> light_intensity;
+
     Texture* texture;
     TextureWrapMode texture_wrap_mode;
     StackArray<vec2, 3> uv;
+    Material material;
+
+    StackArray<vec3, 3> P_world;
+    vec3 N_world;
 };
 
 // TODO: Premultiplied alpha
@@ -521,7 +526,7 @@ auto inline rasterize_triangle_filled_gambetta(
     // render_line_gambetta_internal(P2, P0, packed_color, clip_rect, buffer, arena);
 }
 
-auto inline tex_sample_bilinear(Bitmap* bitmap, TextureWrapMode wrap_mode, vec2 uv) -> vec4 {
+auto inline tex_sample_bilinear_linear1(Bitmap* bitmap, TextureWrapMode wrap_mode, vec2 uv) -> vec4 {
     f32 tx = (uv.x * bitmap->width) - .5f;
     f32 ty = (uv.y * bitmap->height) - .5f;
 
@@ -534,10 +539,17 @@ auto inline tex_sample_bilinear(Bitmap* bitmap, TextureWrapMode wrap_mode, vec2 
     i32 y1 = y0 + 1;
 
     if (wrap_mode == TextureWrapMode__Repeat) {
-        x0 %= bitmap->width;
-        y0 %= bitmap->height;
-        x1 %= bitmap->width;
-        y1 %= bitmap->height;
+        // TODO: This not quite working. I think I need to clamp uv to the "max uv".
+        x0 = ((x0 % bitmap->width) + bitmap->width) % bitmap->width;
+        x1 = ((x1 % bitmap->width) + bitmap->width) % bitmap->width;
+        y0 = ((y0 % bitmap->height) + bitmap->height) % bitmap->height;
+        y1 = ((y1 % bitmap->height) + bitmap->height) % bitmap->height;
+    }
+    else { // TextureWrapMode__Stretch: clamp to edge
+        x0 = clamp(x0, 0, bitmap->width - 1);
+        x1 = clamp(x1, 0, bitmap->width - 1);
+        y0 = clamp(y0, 0, bitmap->height - 1);
+        y1 = clamp(y1, 0, bitmap->height - 1);
     }
 
     vec4 t00 = unpack4x8_srgb255_to_linear1(*((u32*)((u8*)bitmap->data + (bitmap->pitch * y0)) + x0));
@@ -553,7 +565,7 @@ auto inline tex_sample_bilinear(Bitmap* bitmap, TextureWrapMode wrap_mode, vec2 
 }
 
 // Trilinear since we sample across mip maps in one dimension, and across the texture in 2 dimensions (uv)
-auto inline tex_sample_trilinear(Texture* texture, TextureWrapMode wrap_mode, vec2 uv, vec2 duv_dx, vec2 duv_dy) -> vec4 {
+auto inline tex_sample_trilinear_linear1(Texture* texture, TextureWrapMode wrap_mode, vec2 uv, vec2 duv_dx, vec2 duv_dy) -> vec4 {
 
     Bitmap* bitmap0 = &texture->mip_levels[0];
 
@@ -573,8 +585,8 @@ auto inline tex_sample_trilinear(Texture* texture, TextureWrapMode wrap_mode, ve
 
     Bitmap* b0 = &texture->mip_levels[k0];
     Bitmap* b1 = &texture->mip_levels[k1];
-    vec4 c0 = tex_sample_bilinear(b0, wrap_mode, uv);
-    vec4 c1 = tex_sample_bilinear(b1, wrap_mode, uv);
+    vec4 c0 = tex_sample_bilinear_linear1(b0, wrap_mode, uv);
+    vec4 c1 = tex_sample_bilinear_linear1(b1, wrap_mode, uv);
 
     return lerp(c0, t, c1);
 }
@@ -595,8 +607,13 @@ auto inline A_T_3(f32 px, f32 py, f32 x1, f32 y1, f32 x2, f32 y2) -> f32 {
     return ((py - y2) * (x1 - x2)) + ((y1 - y2) * (x2 - px));
 }
 
-auto inline rasterize_triangle(vec3 P1, vec3 P2, vec3 P3, vec4 color, TriangleAttribute attr, Rectangle2i clip_rect,
-    Framebuffer& buffer, MemoryArena* arena) -> void {
+auto inline rasterize_triangle(                                    //
+    vec3 P1, vec3 P2, vec3 P3,                                     //
+    vec4 color,                                                    //
+    TriangleAttribute attr,                                        //
+    Array<Light> lights,                                           //
+    Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena //
+    ) -> void {
 
     // u32 packed_color = pack_color_8x4(color);
 
@@ -638,36 +655,11 @@ auto inline rasterize_triangle(vec3 P1, vec3 P2, vec3 P3, vec4 color, TriangleAt
     const vec2 uv2 = attr.uv[1] * z2;
     const vec2 uv3 = attr.uv[2] * z3;
 
-    f32 I0 = 1.0f;
-    f32 I1 = 1.0f;
-    f32 I2 = 1.0f;
-    if (attr.hasLight) {
-        I0 = attr.light_intensity[0] * z1;
-        I1 = attr.light_intensity[1] * z2;
-        I2 = attr.light_intensity[2] * z3;
-    }
+    const vec3 P1_W = attr.P_world[0] * z1;
+    const vec3 P2_W = attr.P_world[1] * z2;
+    const vec3 P3_W = attr.P_world[2] * z3;
 
-    // {
-    //     f32 sx = (f32)x + 0.5f;
-    //     f32 sy = (f32)y + 0.5f;
-    //     f32 a = 0; // 12
-    //     {
-    //         f32 f12_xy = ((y1 - y2) * sx) + ((x2 - x1) * sy) + (x1 * y2) - (x2 * y1);
-    //         a = f12_xy / f12_x0y0;
-    //     }
-    //     f32 b = 0; // 20
-    //     {
-    //         f32 f20_xy = ((y2 - y0) * sx) + ((x0 - x2) * sy) + (x2 * y0) - (x0 * y2);
-    //         b = f20_xy / f20_x1y1;
-    //     }
-    //     f32 g = 0; // 01
-    //     {
-    //         f32 f01_xy = ((y0 - y1) * sx) + ((x1 - x0) * sy) + (x0 * y1) - (x1 * y0);
-    //         g = f01_xy / f01_x2y2;
-    //     }
-    // }
-
-    // The differentiate of A_T_1, A_T_2, A_T_3
+    // The differentiate of A_T_0, A_T_2, A_T_3
     f32 db1_dx = (y3 - y2) / A;
     f32 db1_dy = (x2 - x3) / A;
 
@@ -703,11 +695,13 @@ auto inline rasterize_triangle(vec3 P1, vec3 P2, vec3 P3, vec4 color, TriangleAt
                     (b2 > 0 || f20_check > 0) && //
                     (b3 > 0 || f01_check > 0)    //
                 ) {
-
                     f32 one_over_w = (b1)*z1 + (b2)*z2 + (b3)*z3;
-                    vec4 c = color;
-                    if (attr.texture) {
 
+                    // woho, we have the point in word space now.
+                    vec3 P_W = ((P1_W * b1) + (P2_W * b2) + (P3_W * b3)) / one_over_w;
+
+                    vec4 m_diff = color;
+                    if (attr.texture) {
                         vec2 f = ((b1 * uv1) + (b2 * uv2) + (b3 * uv3));
                         f32 g = (b1)*z1 + (b2)*z2 + (b3)*z3;
 
@@ -716,12 +710,27 @@ auto inline rasterize_triangle(vec3 P1, vec3 P2, vec3 P3, vec4 color, TriangleAt
 
                         vec2 uv = f / g;
 
-                        c = tex_sample_trilinear(attr.texture, attr.texture_wrap_mode, uv, duv_dx, duv_dy);
+                        m_diff = tex_sample_trilinear_linear1(attr.texture, attr.texture_wrap_mode, uv, duv_dx, duv_dy);
                     }
-                    f32 I = (b1 * I0 + b2 * I1 + b3 * I2) / one_over_w;
-                    vec4 lighted_color = color_with_intensitity(I, c);
-                    u32 packed_color = linear1_to_packed8x4_srgb255(lighted_color);
-                    set_pixel_with_z_buffer(x, y, one_over_w, packed_color, clip_rect, buffer);
+
+                    vec4 c_out = {};
+                    for (auto& light : lights) {
+                        vec4 s_diff = srgb_to_linear1(light.color);
+                        vec3 l = normalized(light.point.P - P_W);
+                        f32 contribution = hm::max(dot(attr.N_world, l), 0.0f);
+                        vec4 c_diff = {};
+                        c_diff.x = s_diff.x * m_diff.x * contribution;
+                        c_diff.y = s_diff.y * m_diff.y * contribution;
+                        c_diff.z = s_diff.z * m_diff.z * contribution;
+                        c_out = c_out + c_diff;
+                    }
+
+                    vec4 c_emis = srgb_to_linear1(attr.material.emission);
+                    c_out = c_out + c_emis;
+                    c_out.w = m_diff.w;
+
+                    u32 packed_c_out = linear1_to_packed8x4_srgb255(c_out);
+                    set_pixel_with_z_buffer(x, y, one_over_w, packed_c_out, clip_rect, buffer);
                 }
             }
 
@@ -1063,11 +1072,18 @@ auto inline compute_lighting(vec3 point, vec3 normal, Array<Light> lights, mat4 
 const Size MAX_VERTEX_COUNT = 1024;
 const Size MAX_TRIANGLE_COUNT = 512;
 
+static auto get_texture(TextureId id, Array<Texture> textures) -> Texture* {
+    Texture* result = &textures[id.v];
+    if (result->mip_levels.count() > 0) {
+        return result;
+    }
+    return &textures[0];
+}
+
 auto inline render_mesh_gambetta( //
     TriMesh* mesh,
-    Array<MeshInstance> instances,                       //
-    Texture* texture, TextureWrapMode texture_wrap_mode, //
-    Array<Light> lights,
+    Array<MeshInstance> instances, //
+    Array<Texture> textures, Array<Light> lights,
     const mat4& world_to_view,                 //
     const mat4& view_to_clip,                  //
     const vec4& camera_direction,              //
@@ -1100,16 +1116,27 @@ auto inline render_mesh_gambetta( //
                 attr.uv[0] = mesh->uv[mesh->uv_indicies[i].x];
                 attr.uv[1] = mesh->uv[mesh->uv_indicies[i].y];
                 attr.uv[2] = mesh->uv[mesh->uv_indicies[i].z];
-                attr.texture = texture;
-                attr.texture_wrap_mode = texture_wrap_mode;
+                attr.texture = get_texture(instance.texture_id, textures);
+                attr.texture_wrap_mode = instance.texture_wrap_mode;
+                attr.material = instance.material;
+
+                attr.N_world = normalized((vec4(mesh->normals[i], 0.0f) * M_to_W).xyz());
+                // TODO: Handle clipping
+                vec4 P0 = mesh->vertices[triangle.x];
+                vec4 P1 = mesh->vertices[triangle.y];
+                vec4 P2 = mesh->vertices[triangle.z];
+                attr.P_world[0] = (P0 * M_to_W).xyz();
+                attr.P_world[1] = (P1 * M_to_W).xyz();
+                attr.P_world[2] = (P2 * M_to_W).xyz();
+
                 attrs.push(attr);
             }
         }
 
         // Transform to clip space
         auto clip_space_vertices = List<vec4>::create(MAX_VERTEX_COUNT, temp.arena);
-        mat4 M_to_C = M_to_W * world_to_view;
-        mat4 M_to_Clip = M_to_C * view_to_clip;
+        mat4 M_to_V = M_to_W * world_to_view;
+        mat4 M_to_Clip = M_to_V * view_to_clip;
         for (u32 i = 0; i < mesh->vertices.count(); i++) {
             clip_space_vertices.push(mesh->vertices[i] * M_to_Clip);
         }
@@ -1136,16 +1163,20 @@ auto inline render_mesh_gambetta( //
             vec3 b = projected_vertices[index.y];
             vec3 c = projected_vertices[index.z];
             // printf("Index %d, Count %lld\n", index.x, intensities.count());
-            // vec4 color = instance.colors[i % instance.colors.count()];
-            vec4 color = instance.colors[0];
-            // vec4 color = instance.colors[i % instance.colors.count()];
+            vec4 color = instance.colors[i % instance.colors.count()];
+            // vec4 color = instance.colors[0];
+            //  vec4 color = instance.colors[i % instance.colors.count()];
             if (is_wireframe) {
                 rasterize_triangle_writeframe_gambetta( //
                     a, b, c, color, clip_rect, buffer, temp.arena);
             }
             else {
-                rasterize_triangle( //
-                    a, b, c, color, clipped_attrs[i], clip_rect, buffer, temp.arena);
+                rasterize_triangle(                       //
+                    a, b, c,                              //
+                    color,                                //
+                    clipped_attrs[i],                     //
+                    lights, clip_rect, buffer, temp.arena //
+                );
             }
         }
         scratch_end(temp);

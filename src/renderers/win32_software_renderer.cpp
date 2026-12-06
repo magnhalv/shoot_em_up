@@ -45,7 +45,7 @@ struct SWRendererState {
     MemoryArena permanent;
     MemoryArena transient;
 
-    Texture textures[MaxTextureId];
+    StackArray<Texture, MaxTextureId> textures;
 };
 
 static SWRendererState state = {};
@@ -846,8 +846,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             attr.uv[1] = entry->uv[1];
             attr.uv[2] = entry->uv[2];
 
-            rasterize_triangle(entry->P0, entry->P1, entry->P2, entry->color, attr, tile->rect, *framebuffer, transient);
-            base_address += sizeof(*entry);
+            rasterize_triangle(entry->P0, entry->P1, entry->P2, entry->color, attr, {}, tile->rect, *framebuffer, transient);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryFilledTriangle: {
@@ -857,7 +856,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             attr.light_intensity[0] = 1.0f;
             attr.light_intensity[1] = 1.0f;
             attr.light_intensity[2] = 1.0f;
-            rasterize_triangle(entry->P0, entry->P1, entry->P2, entry->color, attr, tile->rect, *framebuffer, transient);
+            rasterize_triangle(entry->P0, entry->P1, entry->P2, entry->color, attr, {}, tile->rect, *framebuffer, transient);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryShadedTriangle: {
@@ -870,27 +869,28 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
         case RenderCommands_RenderEntryTriMesh: {
             TIMED_BLOCK("render_entry_tri_mesh");
             auto entry = (RenderEntryTriMesh*)data;
-            Texture* texture = get_texture(entry->model.texture_id);
             render_mesh_gambetta( //
                 &entry->model,    //
                 entry->instances, //
-                texture, entry->model.texture_wrap_mode, group->lights.to_array(),
-                entry->world_to_view,   //
-                entry->view_to_clip,    //
-                entry->camera_position, //
+                state.textures.to_array(),
+                group->lights.to_array(), //
+                entry->world_to_view,     //
+                entry->view_to_clip,      //
+                entry->camera_position,   //
                 false, tile->rect, *framebuffer);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryTriMeshWireframe: {
             TIMED_BLOCK("render_entry_wireframe");
             auto entry = (RenderEntryTriMesh*)data;
-            render_mesh_gambetta( //
-                &entry->model,    //
-                entry->instances, //
-                nullptr, TextureWrapMode__Repeat, group->lights.to_array(),
-                entry->world_to_view,   //
-                entry->view_to_clip,    //
-                entry->camera_position, //
+            render_mesh_gambetta(          //
+                &entry->model,             //
+                entry->instances,          //
+                state.textures.to_array(), //
+                group->lights.to_array(),  //
+                entry->world_to_view,      //
+                entry->view_to_clip,       //
+                entry->camera_position,    //
                 true, tile->rect, *framebuffer);
             base_address += sizeof(*entry);
         } break;
@@ -930,6 +930,7 @@ struct RenderTileJob {
 };
 
 static PLATFORM_WORK_QUEUE_CALLBACK(execute_render_tile_job) {
+    set_tctx_selected(context);
     RenderTileJob* job = (RenderTileJob*)data;
 
     Assert(job);
@@ -945,35 +946,34 @@ extern "C" __declspec(dllexport) RENDERER_RENDER(win32_renderer_render) {
 
     Framebuffer* buffer = &state.framebuffers[handle.v];
     i32* command_render_order = merge_sort_indices(group->sort_keys.data(), group->sort_keys.count(), &state.transient);
-    if (is_multithreaded) {
-        Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), &state.transient);
+    // if (is_multithreaded) {
+    Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), &state.transient);
 
-        for (u32 i = 0; i < buffer->tiles.count(); i++) {
-            RenderTileJob* job = &render_tile_jobs[i];
-            job->id = i;
-            job->tile = &buffer->tiles[i];
-            job->group = group;
-            job->command_render_order = command_render_order;
-            job->framebuffer = buffer;
+    for (u32 i = 0; i < buffer->tiles.count(); i++) {
+        RenderTileJob* job = &render_tile_jobs[i];
+        job->id = i;
+        job->tile = &buffer->tiles[i];
+        job->group = group;
+        job->command_render_order = command_render_order;
+        job->framebuffer = buffer;
 
-            Platform->add_work_queue_entry(thread_context->queue, execute_render_tile_job, job);
-        }
-
-        Platform->complete_all_work(thread_context);
+        Platform->add_work_queue_entry(thread_context->queue, execute_render_tile_job, job);
     }
-    else {
-        Rectangle2i clip_rect = {};
-        i32 width = buffer->width;
-        i32 height = buffer->height;
-        clip_rect.max_x = width;
-        clip_rect.max_y = height;
-        Tile tile = {};
-        tile.rect = clip_rect;
-        execute_render_commands(1, group, command_render_order, &tile, buffer);
 
-        for (u32 i = 0; i < buffer->tiles.count(); i++) {
-            buffer->tiles[i].is_dirty = true;
-        }
+    Platform->complete_all_work(thread_context);
+    //}
+    // else {
+    //     Rectangle2i clip_rect = {};
+    //     i32 width = buffer->width;
+    //     i32 height = buffer->height;
+    //     clip_rect.max_x = width;
+    //     clip_rect.max_y = height;
+    //     Tile tile = {};
+    //     tile.rect = clip_rect;
+    //     execute_render_commands(1, group, command_render_order, &tile, buffer);
+    // }
+    for (u32 i = 0; i < buffer->tiles.count(); i++) {
+        buffer->tiles[i].is_dirty = true;
     }
 }
 

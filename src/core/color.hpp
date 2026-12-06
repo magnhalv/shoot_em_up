@@ -178,6 +178,7 @@ global_variable const vec4 RED = vec4(1.0, 0.0, 0.0, 1.0);
 global_variable const vec4 GREEN = vec4(0.0, 1.0, 0.0, 1.0);
 global_variable const vec4 BLUE = vec4(0.0, 0.0, 1.0, 1.0);
 global_variable const vec4 YELLOW = vec4(1.0, 1.0, 0.0, 1.0);
+global_variable const vec4 LIGHT_YELLOW = vec4(1.0f, 1.0f, 224.0f/255.0f, 1.0);
 global_variable const vec4 PURPLE = vec4(0.5, 0.0, 0.5, 1.0);
 global_variable const vec4 CYAN = vec4(0.0, 1.0, 1.0, 1.0);
 global_variable const vec4 REALLY_DARK_GREY = vec4(0.267f, 0.267f, 0.267f, 1.0f);

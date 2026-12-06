@@ -63,6 +63,9 @@ vec3 operator+(const vec3& l, const vec3& r);
 vec3 operator-(const vec3& l, const vec3& r);
 vec3 operator*(const vec3& v, f32 f);
 vec3 operator*(const vec3& l, const vec3& r);
+inline vec3 operator/(const vec3& l, f32 r) {
+    return { l.x / r, l.y / r, l.z / r };
+}
 f32 dot(const vec3& l, const vec3& r);
 f32 lenSq(const vec3& v);
 f32 len(const vec3& v);

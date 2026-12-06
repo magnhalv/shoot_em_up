@@ -477,7 +477,6 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 generate_cube_mesh(&mesh->model, g_transient);
 
                 mesh->instances = Array<MeshInstance>::create(2, g_transient);
-                mesh->model.texture_id = TextureId{ .v = (i32)bitmap_id.value };
 
                 const vec3 up(0.0f, 1.0f, 0.0f);
                 const vec3 right(1.0f, 0.0f, 0.0f);
@@ -485,6 +484,8 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 mesh->instances[0].transform.position = vec3(0, 0, 4);
                 mesh->instances[0].transform.rotation = angle_axis((f32)app_input->t * 0.5f, up);
                 mesh->instances[0].colors = global_color_palette.to_array();
+                mesh->instances[0].texture_id = TextureId{ .v = (i32)bitmap_id.value };
+                mesh->instances[0].texture_wrap_mode = TextureWrapMode__Stretch;
 
                 // mesh->instances[1].transform.scale = vec3(1.0f, 1.0f, 1.0f);
                 // mesh->instances[1].transform.position = vec3(1.5f, sqrt(2.0f) / 4, 4.0f);
@@ -500,7 +501,8 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     mesh->instances[1].transform.position = P;
                     mesh->instances[1].transform.rotation = angle_axis(0, up);
                     mesh->instances[1].colors = colors;
-                    *group.lights.push() = PointLight(P, 1.0f);
+                    mesh->instances[1].material.emission = WHITE;
+                    *group.lights.push() = PointLight(WHITE, P, 1.0f);
                 }
 
                 // mesh->instances[2].colors = global_color_palette.to_array();
@@ -518,13 +520,13 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     plane_mesh->instances[0].transform.position = vec3(0, -1.0f, 4);
                     plane_mesh->instances[0].transform.rotation = angle_axis(0, up);
                     plane_mesh->instances[0].colors = global_color_palette.to_array();
+                    plane_mesh->instances[0].texture_id = TextureId{ .v = (i32)bitmap_id.value };
 
                     plane_mesh->model.uv[0] = vec2(0.0f, 0.0f);
                     plane_mesh->model.uv[1] = vec2(0.0f, 5.0f);
                     plane_mesh->model.uv[2] = vec2(5.0f, 5.0f);
                     plane_mesh->model.uv[3] = vec2(5.0f, 0.0f);
 
-                    plane_mesh->model.texture_id = TextureId{ .v = (i32)bitmap_id.value };
                     plane_mesh->world_to_view = camera_get_view(state->camera);
                     plane_mesh->view_to_clip = perspective(60.0f, aspect_ratio, 0.1, 1000.0);
                     plane_mesh->camera_position = vec4(state->camera.m_position, 1.0f);
