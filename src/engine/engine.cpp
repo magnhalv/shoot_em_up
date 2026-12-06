@@ -486,6 +486,13 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 mesh->instances[0].colors = global_color_palette.to_array();
                 mesh->instances[0].texture_id = TextureId{ .v = (i32)bitmap_id.value };
                 mesh->instances[0].texture_wrap_mode = TextureWrapMode__Stretch;
+                mesh->instances[0].material = {
+                    .gls = 51.2f, //
+                    .specular = vec4(0.582f, 0.557f, 0.491f, 1.0f),
+                    .diffuse = vec4(0.659f, 0.608f, 0.475f, 1.0f),
+                    .ambient = vec4(0.217f, 0.200f, 0.156f, 1.0f),
+                    .emission = {} //
+                };
 
                 // mesh->instances[1].transform.scale = vec3(1.0f, 1.0f, 1.0f);
                 // mesh->instances[1].transform.position = vec3(1.5f, sqrt(2.0f) / 4, 4.0f);
@@ -496,12 +503,18 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 {
                     auto colors = Array<vec4>::create(1, *g_transient);
                     colors[0] = WHITE;
-                    vec3 P = vec3(sin((f32)app_input->t) * 3.0f, 2.0f, 2.0f);
+                    vec3 P = vec3(sin((f32)app_input->t) * 3.0f, 1.0f, 2.0f);
                     mesh->instances[1].transform.scale = vec3(0.1f, 0.1f, 0.1f);
                     mesh->instances[1].transform.position = P;
                     mesh->instances[1].transform.rotation = angle_axis(0, up);
                     mesh->instances[1].colors = colors;
-                    mesh->instances[1].material.emission = WHITE;
+                    mesh->instances[1].material = {
+                        .gls = 1.0f,      //
+                        .specular = {},   //
+                        .diffuse = {},    //
+                        .ambient = {},    //
+                        .emission = WHITE //
+                    };
                     *group.lights.push() = PointLight(WHITE, P, 1.0f);
                 }
 
@@ -521,6 +534,13 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     plane_mesh->instances[0].transform.rotation = angle_axis(0, up);
                     plane_mesh->instances[0].colors = global_color_palette.to_array();
                     plane_mesh->instances[0].texture_id = TextureId{ .v = (i32)bitmap_id.value };
+                    plane_mesh->instances[0].material = { 
+                        .gls = 32.0f, 
+                        .specular = WHITE, 
+                        .diffuse = WHITE, 
+                        .ambient = {},
+                        .emission = {}
+                    };
 
                     plane_mesh->model.uv[0] = vec2(0.0f, 0.0f);
                     plane_mesh->model.uv[1] = vec2(0.0f, 5.0f);

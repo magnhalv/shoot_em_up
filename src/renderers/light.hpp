@@ -58,5 +58,8 @@ auto inline AmbientLight(vec4 color, f32 I) -> Light {
 struct Material {
     // Ambient = diffuse, which we get from the texture map
     f32 gls; // gloss / shininess
+    vec4 specular;
+    vec4 diffuse;
+    vec4 ambient;
     vec4 emission;
 };

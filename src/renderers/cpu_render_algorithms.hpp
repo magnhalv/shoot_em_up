@@ -611,7 +611,7 @@ auto inline rasterize_triangle(                                    //
     vec3 P1, vec3 P2, vec3 P3,                                     //
     vec4 color,                                                    //
     TriangleAttribute attr,                                        //
-    Array<Light> lights,                                           //
+    Array<Light> lights, vec4 camera_pos,                          //
     Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena //
     ) -> void {
 
@@ -713,20 +713,42 @@ auto inline rasterize_triangle(                                    //
                         m_diff = tex_sample_trilinear_linear1(attr.texture, attr.texture_wrap_mode, uv, duv_dx, duv_dy);
                     }
 
+                    m_diff.x = m_diff.x * attr.material.diffuse.x;
+                    m_diff.y = m_diff.y * attr.material.diffuse.y;
+                    m_diff.z = m_diff.z * attr.material.diffuse.z;
+
                     vec4 c_out = {};
                     for (auto& light : lights) {
                         vec4 s_diff = srgb_to_linear1(light.color);
+                        vec4 s_spec = srgb_to_linear1(light.color);
                         vec3 l = normalized(light.point.P - P_W);
-                        f32 contribution = hm::max(dot(attr.N_world, l), 0.0f);
+                        vec3 n = attr.N_world;
+                        vec4 c_spec = {};
+                        {
+                            f32 n_dot_l = dot(n, l);
+                            if (n_dot_l > 0.0f) {
+                                vec3 v = normalized(camera_pos.xyz() - P_W);
+                                vec3 r = normalized((2.0f * (dot(n, l)) * n) - l);
+                                f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
+                                vec4 m_spec = attr.material.specular;
+                                c_spec.x = s_spec.x * m_spec.x * contribution;
+                                c_spec.y = s_spec.y * m_spec.y * contribution;
+                                c_spec.z = s_spec.z * m_spec.z * contribution;
+                            }
+                        }
                         vec4 c_diff = {};
-                        c_diff.x = s_diff.x * m_diff.x * contribution;
-                        c_diff.y = s_diff.y * m_diff.y * contribution;
-                        c_diff.z = s_diff.z * m_diff.z * contribution;
-                        c_out = c_out + c_diff;
+                        {
+                            f32 contribution = hm::max(dot(n, l), 0.0f);
+                            c_diff.x = s_diff.x * m_diff.x * contribution;
+                            c_diff.y = s_diff.y * m_diff.y * contribution;
+                            c_diff.z = s_diff.z * m_diff.z * contribution;
+                        }
+                        c_out = c_out + c_spec + c_diff;
                     }
 
+                    vec4 c_ambi = srgb_to_linear1(attr.material.ambient);
                     vec4 c_emis = srgb_to_linear1(attr.material.emission);
-                    c_out = c_out + c_emis;
+                    c_out = c_out + c_ambi + c_emis;
                     c_out.w = m_diff.w;
 
                     u32 packed_c_out = linear1_to_packed8x4_srgb255(c_out);
@@ -1086,7 +1108,7 @@ auto inline render_mesh_gambetta( //
     Array<Texture> textures, Array<Light> lights,
     const mat4& world_to_view,                 //
     const mat4& view_to_clip,                  //
-    const vec4& camera_direction,              //
+    const vec4& camera_position,               //
     bool is_wireframe,                         //
     Rectangle2i clip_rect, Framebuffer& buffer //
     ) -> void {
@@ -1094,7 +1116,7 @@ auto inline render_mesh_gambetta( //
     for (const auto& instance : instances) {
         mat4 M_to_W = instance.transform.to_mat4();
         mat4 W_to_M = inverse(M_to_W);
-        vec4 cam_pos_M = camera_direction * W_to_M;
+        vec4 cam_pos_M = camera_position * W_to_M;
 
         // Backface culling
         auto not_culled_triangles = List<ivec3>::create(mesh->triangles.count(), temp.arena);
@@ -1171,11 +1193,12 @@ auto inline render_mesh_gambetta( //
                     a, b, c, color, clip_rect, buffer, temp.arena);
             }
             else {
-                rasterize_triangle(                       //
-                    a, b, c,                              //
-                    color,                                //
-                    clipped_attrs[i],                     //
-                    lights, clip_rect, buffer, temp.arena //
+                rasterize_triangle(               //
+                    a, b, c,                      //
+                    color,                        //
+                    clipped_attrs[i],             //
+                    lights, camera_position,      //
+                    clip_rect, buffer, temp.arena //
                 );
             }
         }

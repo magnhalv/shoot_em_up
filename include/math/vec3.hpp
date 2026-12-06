@@ -62,6 +62,7 @@ struct ivec3 {
 vec3 operator+(const vec3& l, const vec3& r);
 vec3 operator-(const vec3& l, const vec3& r);
 vec3 operator*(const vec3& v, f32 f);
+vec3 operator*(f32 f, const vec3& v);
 vec3 operator*(const vec3& l, const vec3& r);
 inline vec3 operator/(const vec3& l, f32 r) {
     return { l.x / r, l.y / r, l.z / r };

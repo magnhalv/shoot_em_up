@@ -846,7 +846,12 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             attr.uv[1] = entry->uv[1];
             attr.uv[2] = entry->uv[2];
 
-            rasterize_triangle(entry->P0, entry->P1, entry->P2, entry->color, attr, {}, tile->rect, *framebuffer, transient);
+            rasterize_triangle(                     //
+                entry->P0, entry->P1, entry->P2,    //
+                entry->color, attr,                 //
+                {}, {},                             //
+                tile->rect, *framebuffer, transient //
+            );
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryFilledTriangle: {
@@ -856,7 +861,12 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             attr.light_intensity[0] = 1.0f;
             attr.light_intensity[1] = 1.0f;
             attr.light_intensity[2] = 1.0f;
-            rasterize_triangle(entry->P0, entry->P1, entry->P2, entry->color, attr, {}, tile->rect, *framebuffer, transient);
+            rasterize_triangle(                     //
+                entry->P0, entry->P1, entry->P2,    //
+                entry->color, attr,                 //
+                {}, {},                             //
+                tile->rect, *framebuffer, transient //
+            );
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryShadedTriangle: {

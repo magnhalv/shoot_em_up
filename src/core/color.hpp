@@ -117,6 +117,10 @@ inline auto unpack4x8_srgb255_to_linear1(u32 packed) -> vec4 {
 
 inline auto linear1_to_packed8x4_srgb255(vec4 color) -> u32 {
     // NOTE: Not clamping miight be dangerous here
+    color.r = clamp(color.r, 0.0f, 1.0f);
+    color.g = clamp(color.g, 0.0f, 1.0f);
+    color.b = clamp(color.b, 0.0f, 1.0f);
+    color.a = clamp(color.a, 0.0f, 1.0f);
     u32 r_idx = (u32)(color.r * 255.0f + 0.5f);
     u32 g_idx = (u32)(color.g * 255.0f + 0.5f);
     u32 b_idx = (u32)(color.b * 255.0f + 0.5f);
@@ -173,6 +177,7 @@ global_variable StackArray<vec4, Global_Color_Palette_Count> global_color_palett
 
 global_variable const vec4 EMPTY_COLOR = vec4(0.0, 0.0, 0.0, 0.0);
 global_variable const vec4 WHITE = vec4(1.0, 1.0, 1.0, 1.0);
+global_variable const vec4 GREY = vec4(0.5, 0.5, 0.5, 1.0);
 global_variable const vec4 BLACK = vec4(0.0, 0.0, 0.0, 1.0);
 global_variable const vec4 RED = vec4(1.0, 0.0, 0.0, 1.0);
 global_variable const vec4 GREEN = vec4(0.0, 1.0, 0.0, 1.0);
@@ -186,3 +191,5 @@ global_variable const vec4 DARK_GREY = vec4(0.467f, 0.467f, 0.467f, 1.0f);
 global_variable const vec4 MEDIUM_GREY = vec4(0.667f, 0.667f, 0.667f, 1.0f);
 global_variable const vec4 LIGHT_GREY = vec4(0.922f, 0.922f, 0.922f, 1.0f);
 global_variable const vec4 MAGNETA = vec4(1.0f, 0.0f, 1.0f, 1.0f);
+global_variable const vec4 STEEL = vec4(0.56f, 0.57f, 0.58f, 1.0f);
+global_variable const vec4 GOLD = vec4(1.0f, 0.77f, 0.34f, 1.0f);
