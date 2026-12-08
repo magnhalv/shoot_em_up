@@ -77,7 +77,7 @@ vec3 project(const vec3& a, const vec3& b);
 vec3 reject(const vec3& a, const vec3& b);
 vec3 reflect(const vec3& a, const vec3& b);
 vec3 cross(const vec3& l, const vec3& r);
-vec3 lerp(const vec3& start, const vec3& target, f32 t);
+vec3 lerp(const vec3& start, f32 t, const vec3& target);
 vec3 slerp(const vec3& s, const vec3& e, f32 t);
 vec3 nlerp(const vec3& s, const vec3& e, f32 t);
 bool operator==(const vec3& l, const vec3& r);

@@ -925,25 +925,33 @@ auto inline clip_triangle_against_plane(                                //
             vec2 b_uv = attr.uv[b_idx];
             vec2 c_uv = attr.uv[c_idx];
 
+            vec3 a_P = attr.P_world[a_idx];
+            vec3 b_P = attr.P_world[b_idx];
+            vec3 c_P = attr.P_world[c_idx];
+
             // ab
             vec4 ab = {};
             vec2 ab_uv = {};
+            vec3 ab_P = {};
             {
                 f32 d_a = ds[a_idx];
                 f32 d_b = ds[b_idx];
                 f32 t = -(d_a) / (d_b - d_a);
                 ab = lerp(a, t, b);
                 ab_uv = lerp(a_uv, t, b_uv);
+                ab_P = lerp(a_P, t, b_P);
             }
 
             vec4 ac = {};
             vec2 ac_uv = {};
+            vec3 ac_P = {};
             {
                 f32 d_a = ds[a_idx];
                 f32 d_c = ds[c_idx];
                 f32 t = -(d_a) / (d_c - d_a);
                 ac = lerp(a, t, c);
                 ac_uv = lerp(a_uv, t, c_uv);
+                ac_P = lerp(a_P, t, c_P);
             }
 
             i32 start_idx = vertices.count();
@@ -973,12 +981,22 @@ auto inline clip_triangle_against_plane(                                //
                 b_uv,  //
                 c_uv   //
             };
+            ab_b_c_attr.P_world = {
+                ab_P,
+                b_P,
+                c_P,
+            };
             out_attrs.push(ab_b_c_attr);
             TriangleAttribute ac_ab_c_attr = attr;
             ac_ab_c_attr.uv = {
                 ac_uv, //
                 ab_uv, //
                 c_uv   //
+            };
+            ac_ab_c_attr.P_world = {
+                ac_P, //
+                ab_P, //
+                c_P   //
             };
             out_attrs.push(ac_ab_c_attr);
         }
@@ -996,8 +1014,13 @@ auto inline clip_triangle_against_plane(                                //
             vec2 b_uv = attr.uv[b_idx];
             vec2 c_uv = attr.uv[c_idx];
 
+            vec3 a_P = attr.P_world[a_idx];
+            vec3 b_P = attr.P_world[b_idx];
+            vec3 c_P = attr.P_world[c_idx];
+
             vec4 ab;
             vec2 ab_uv;
+            vec3 ab_P;
             // b'
             {
                 f32 d_a = ds[a_idx];
@@ -1005,15 +1028,18 @@ auto inline clip_triangle_against_plane(                                //
                 f32 t = -(d_a) / (d_b - d_a);
                 ab = lerp(a, t, b);
                 ab_uv = lerp(a_uv, t, b_uv);
+                ab_P = lerp(a_P, t, b_P);
             }
             vec4 ac;
             vec2 ac_uv;
+            vec3 ac_P;
             {
                 f32 d_a = ds[a_idx];
                 f32 d_c = ds[c_idx];
                 f32 t = -(d_a) / (d_c - d_a);
                 ac = lerp(a, t, c);
                 ac_uv = lerp(a_uv, t, c_uv);
+                ac_P = lerp(a_P, t, c_P);
             }
 
             i32 start_idx = vertices.count();
@@ -1032,6 +1058,11 @@ auto inline clip_triangle_against_plane(                                //
                 a_uv,  //
                 ab_uv, //
                 ac_uv  //
+            };
+            new_attr.P_world = {
+                a_P,  //
+                ab_P, //
+                ac_P  //
             };
             out_attrs.push(new_attr);
         }

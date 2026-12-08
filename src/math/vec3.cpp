@@ -101,7 +101,7 @@ vec3 cross(const vec3& l, const vec3& r) {
     return { l.y * r.z - l.z * r.y, l.z * r.x - l.x * r.z, l.x * r.y - l.y * r.x };
 }
 
-vec3 lerp(const vec3& start, const vec3& target, f32 t) {
+vec3 lerp(const vec3& start, f32 t, const vec3& target) {
     if (t > 1.0f) {
         t = 1.0f;
     }
@@ -110,7 +110,7 @@ vec3 lerp(const vec3& start, const vec3& target, f32 t) {
 
 vec3 slerp(const vec3& s, const vec3& e, f32 t) {
     if (t < 0.01f) {
-        return lerp(s, e, t);
+        return lerp(s, t, e);
     }
 
     vec3 from = normalized(s);

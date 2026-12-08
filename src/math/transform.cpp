@@ -36,7 +36,7 @@ Transform mix(const Transform& a, const Transform& b, float dt) {
         bRot = -bRot;
     }
 
-    return Transform(lerp(a.position, b.position, dt), nlerp(a.rotation, bRot, dt), lerp(a.scale, b.scale, dt));
+    return Transform(lerp(a.position, dt, b.position), nlerp(a.rotation, bRot, dt), lerp(a.scale, dt, b.scale));
 }
 
 auto Transform::to_mat4() const -> mat4 {
