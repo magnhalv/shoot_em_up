@@ -1122,8 +1122,8 @@ auto inline compute_lighting(vec3 point, vec3 normal, Array<Light> lights, mat4 
     return I;
 }
 
-const Size MAX_VERTEX_COUNT = 1024;
-const Size MAX_TRIANGLE_COUNT = 512;
+const Size MAX_VERTEX_COUNT = 5*2048;
+const Size MAX_TRIANGLE_COUNT = 5*1024;
 
 static auto get_texture(TextureId id, Array<Texture> textures) -> Texture* {
     Texture* result = &textures[id.v];
@@ -1162,15 +1162,19 @@ auto inline render_mesh_gambetta( //
                 not_culled_triangles.push(mesh->triangles[i]);
                 not_culled_normals.push(mesh->normals[i]);
                 TriangleAttribute attr = {};
+                // TODO: remove?
                 attr.light_intensity[0] = compute_lighting(mesh->vertices[triangle.x].xyz(), mesh->normals[i], lights, W_to_M);
                 attr.light_intensity[1] = compute_lighting(mesh->vertices[triangle.y].xyz(), mesh->normals[i], lights, W_to_M);
                 attr.light_intensity[2] = compute_lighting(mesh->vertices[triangle.z].xyz(), mesh->normals[i], lights, W_to_M);
                 attr.hasLight = true;
-                attr.uv[0] = mesh->uv[mesh->uv_indicies[i].x];
-                attr.uv[1] = mesh->uv[mesh->uv_indicies[i].y];
-                attr.uv[2] = mesh->uv[mesh->uv_indicies[i].z];
-                attr.texture = get_texture(instance.texture_id, textures);
-                attr.texture_wrap_mode = instance.texture_wrap_mode;
+
+                if (instance.texture_id.v > 0) {
+                    attr.texture = get_texture(instance.texture_id, textures);
+                    attr.texture_wrap_mode = instance.texture_wrap_mode;
+                    attr.uv[0] = mesh->uv[mesh->uv_indicies[i].x];
+                    attr.uv[1] = mesh->uv[mesh->uv_indicies[i].y];
+                    attr.uv[2] = mesh->uv[mesh->uv_indicies[i].z];
+                }
                 attr.material = instance.material;
 
                 attr.N_world = normalized((vec4(mesh->normals[i], 0.0f) * M_to_W).xyz());

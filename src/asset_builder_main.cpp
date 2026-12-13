@@ -1,4 +1,3 @@
-#include "core/color.hpp"
 #include <platform/types.hpp>
 
 #include <cstdio>
@@ -378,17 +377,29 @@ auto load_obj_mesh(const char* path) -> ParsedMesh {
                 }
             }
             else if (strcmp(type, "f") == 0) {
-                ivec3 t;
+                ivec3 vi;
                 ivec3 uvi;
-                if (sscanf(line, "f %d/%d %d/%d %d/%d", &t.x, &uvi.x, &t.y, &uvi.y, &t.z, &uvi.z) == 6) {
-                    t.x--;
-                    t.y--;
-                    t.z--;
+                ivec3 ni;
+                if (sscanf(line, "f %d/%d %d/%d %d/%d", &vi.x, &uvi.x, &vi.y, &uvi.y, &vi.z, &uvi.z) == 6) {
+                    vi.x--;
+                    vi.y--;
+                    vi.z--;
                     uvi.x--;
                     uvi.y--;
                     uvi.z--;
-                    triangles[triangle_idx++] = t;
+                    triangles[triangle_idx++] = vi;
                     uv_indices[uv_index_idx++] = uvi;
+                }
+                else if (sscanf(line, "f %d//%d %d//%d %d//%d", &vi.x, &ni.x, &vi.y, &ni.y, &vi.z, &ni.z) == 6) {
+                    // TODO: load normals
+                    vi.x--;
+                    vi.y--;
+                    vi.z--;
+                    ni.x--;
+                    ni.y--;
+                    ni.z--;
+                    triangles[triangle_idx++] = vi;
+                    // uv_indices[uv_index_idx++] = uvi;
                 }
                 else {
                     printf("Parse error on faces: %s\n", line);
@@ -689,7 +700,11 @@ static auto write_bitmaps() -> void {
     }
 
     AddAssetGroup(assets, AssetGroupId_Mesh_Cube) {
-        add_mesh_asset(assets, "simple_assets/meshes/cube_lh.obj");
+        add_mesh_asset(assets, "simple_assets/meshes/cube_rh.obj");
+    }
+
+    AddAssetGroup(assets, AssetGroupId_Mesh_TeaPot) {
+        add_mesh_asset(assets, "simple_assets/meshes/teapot.obj");
     }
 
     write_asset_file(assets, "bitmaps.haf");

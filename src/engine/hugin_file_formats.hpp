@@ -45,6 +45,7 @@ enum AssetGroupId : u32 {
 
     // Meshes
     AssetGroupId_Mesh_Cube,
+    AssetGroupId_Mesh_TeaPot,
 
     AssetGroupId_Count
 };
