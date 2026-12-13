@@ -1,5 +1,4 @@
 #include "core/color.hpp"
-#include "platform/assert.hpp"
 #include <platform/types.hpp>
 
 #include <cstdio>
@@ -12,6 +11,8 @@
 #include <engine/hugin_file_formats.hpp>
 
 #include <math/vec2.hpp>
+
+#include <math/vec3.cpp>
 
 #include <core/lib.cpp>
 #include <third-party/stb_image.cpp>
@@ -47,12 +48,17 @@ struct AssetSourceFont {
     const char* file_name;
 };
 
+struct AssetSourceMesh {
+    const char* file_name;
+};
+
 struct AssetSource {
     AssetType type;
     union {
         AssetSourceBitmap bitmap;
         AssetSourceSound sound;
         AssetSourceFont font;
+        AssetSourceMesh mesh;
     };
 };
 
@@ -142,6 +148,17 @@ struct Bitmap {
     i32 height;
     i32 pitch;
 
+    void* data;
+};
+
+struct ParsedMesh {
+    i32 vertex_count;
+    i32 uv_count;
+    i32 triangle_count;
+    i32 uv_index_count;
+    i32 normal_count;
+
+    i32 data_size;
     void* data;
 };
 
@@ -245,7 +262,6 @@ auto load_bitmap_stbi(const char* path) -> Bitmap {
     }
 
     if (channel_count > required_channel_count) {
-        InvalidCodePath;
     }
 
     result.pitch = result.width * required_channel_count;
@@ -292,6 +308,118 @@ auto load_wav_file(const char* path) -> WavFile {
 
     Assert(wav_file.fmt_chunk.bits_per_sample / 8 == BytesPerAudioSample);
     return wav_file;
+}
+
+auto load_obj_mesh(const char* path) -> ParsedMesh {
+    FILE* file = fopen(path, "rb");
+
+    i32 vertex_count = 0;
+    i32 uv_count = 0;
+    i32 triangle_count = 0;
+    while (!feof(file)) {
+
+        const i32 MAX_LINE_SIZE = 256;
+        char line[MAX_LINE_SIZE];
+        while (fgets(line, MAX_LINE_SIZE, file) != NULL) {
+            if (line[0] == 'v' && line[1] == ' ') {
+                vertex_count++;
+            }
+            if (line[0] == 'v' && line[1] == 't') {
+                uv_count++;
+            }
+            if (line[0] == 'f' && line[1] == ' ') {
+                triangle_count++;
+            }
+        }
+    }
+
+    u32 vertices_size = vertex_count * sizeof(vec4);
+    u32 uv_size = uv_count * sizeof(vec2);
+    u32 triangles_size = triangle_count * sizeof(ivec3);
+    u32 uv_indices_size = triangle_count * sizeof(ivec3);
+    u32 normals_size = triangle_count * sizeof(vec3);
+
+    u32 data_size = vertices_size + uv_size + triangles_size + uv_indices_size + normals_size;
+    u8* data = (u8*)malloc(data_size);
+
+    i32 vertex_idx = 0;
+    vec4* vertices = (vec4*)data;
+    i32 uv_idx = 0;
+    vec2* uvs = (vec2*)(data + vertices_size);
+    i32 triangle_idx = 0;
+    ivec3* triangles = (ivec3*)(data + vertices_size + uv_size);
+    i32 uv_index_idx = 0;
+    ivec3* uv_indices = (ivec3*)(data + vertices_size + uv_size + triangles_size);
+
+    vec3* normals = (vec3*)(data + vertices_size + uv_size + triangles_size + uv_indices_size);
+
+    fseek(file, 0, SEEK_SET);
+    char line[256];
+    while (fgets(line, sizeof(line), file)) {
+        char type[16];
+        // TODO: Use %n?
+        if (sscanf(line, "%4s", type) == 1) {
+            if (strcmp(type, "v") == 0) {
+                vec4 v = { 0.0f, 0.0f, 0.0f, 1.0f };
+                if (sscanf(line, "v %f %f %f", &v.x, &v.y, &v.z) == 3) {
+                    vertices[vertex_idx++] = v;
+                }
+                else {
+                    printf("Parse error on vertex: %s\n", line);
+                }
+            }
+            else if (strcmp(type, "vt") == 0) {
+                vec2 uv;
+                if (sscanf(line, "vt %f %f", &uv.x, &uv.y) == 2) {
+                    uvs[uv_idx++] = uv;
+                }
+                else {
+                    printf("Parse error on uv: %s\n", line);
+                }
+            }
+            else if (strcmp(type, "f") == 0) {
+                ivec3 t;
+                ivec3 uvi;
+                if (sscanf(line, "f %d/%d %d/%d %d/%d", &t.x, &uvi.x, &t.y, &uvi.y, &t.z, &uvi.z) == 6) {
+                    t.x--;
+                    t.y--;
+                    t.z--;
+                    uvi.x--;
+                    uvi.y--;
+                    uvi.z--;
+                    triangles[triangle_idx++] = t;
+                    uv_indices[uv_index_idx++] = uvi;
+                }
+                else {
+                    printf("Parse error on faces: %s\n", line);
+                }
+            }
+        }
+    }
+
+    for (i32 i = 0; i < triangle_count; i++) {
+        ivec3 t = triangles[i];
+
+        vec3 a = vertices[t.x].xyz();
+        vec3 b = vertices[t.y].xyz();
+        vec3 c = vertices[t.z].xyz();
+
+        vec3 ab = b - a;
+        vec3 bc = c - b;
+
+        vec3 normal = normalized(cross(ab, bc));
+        normals[i] = normal;
+    }
+
+    ParsedMesh result = {};
+    result.vertex_count = vertex_count;
+    result.uv_count = uv_count;
+    result.triangle_count = triangle_count;
+    result.uv_index_count = triangle_count;
+    result.normal_count = triangle_count;
+    result.data_size = data_size;
+    result.data = data;
+    return result;
 }
 
 static void begin_asset_group(GameAssetsWrite* assets, AssetGroupId group_id) {
@@ -366,6 +494,14 @@ static auto add_font_asset(GameAssetsWrite* assets, const char* file_name) -> Fo
     asset.source->font.file_name = file_name;
 
     return FontId{ asset.id };
+}
+
+static auto add_mesh_asset(GameAssetsWrite* assets, const char* file_name) -> MeshId {
+    AddedAsset asset = add_asset(assets);
+    asset.source->type = AssetType_Mesh;
+    asset.source->mesh.file_name = file_name;
+
+    return MeshId{ asset.id };
 }
 
 static auto add_tag(GameAssetsWrite* assets, AssetTagId tag_id, f32 value) -> void {
@@ -464,6 +600,17 @@ static auto write_asset_file(GameAssetsWrite* assets, const char* file_name) -> 
                 fwrite(font.bitmap, font.bitmap_bytes_per_pixel, font.bitmap_width * font.bitmap_height, out);
 
             } break;
+            case AssetType_Mesh: {
+                ParsedMesh mesh = load_obj_mesh(source->mesh.file_name);
+                meta->mesh.vertex_count = mesh.vertex_count;
+                meta->mesh.uv_count = mesh.uv_count;
+                meta->mesh.triangle_count = mesh.triangle_count;
+                meta->mesh.uv_index_count = mesh.uv_index_count;
+                meta->mesh.normal_count = mesh.normal_count;
+                meta->mesh.data_size = mesh.data_size;
+
+                fwrite(mesh.data, 1, mesh.data_size, out);
+            } break;
             case AssetType_Invalid:
             case AssetType_Count: {
                 InvalidCodePath;
@@ -539,6 +686,10 @@ static auto write_bitmaps() -> void {
 
     AddAssetGroup(assets, AssetGroupId_Fonts_Ubuntu) {
         add_font_asset(assets, "assets/fonts/ubuntu/Ubuntu-Regular.ttf");
+    }
+
+    AddAssetGroup(assets, AssetGroupId_Mesh_Cube) {
+        add_mesh_asset(assets, "simple_assets/meshes/cube_lh.obj");
     }
 
     write_asset_file(assets, "bitmaps.haf");

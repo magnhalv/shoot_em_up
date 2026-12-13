@@ -469,24 +469,31 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
         if (true) {
             auto bitmap_id = get_first_bitmap_id(state->assets, AssetGroupId_CheckerBoard);
             auto bitmap = get_bitmap(state->assets, bitmap_id);
-            if (bitmap) {
+
+            MeshId mesh_id = get_first_mesh_id(state->assets, AssetGroupId_Mesh_Cube);
+            LoadedMesh* mesh = get_mesh(state->assets, mesh_id);
+            if (bitmap && mesh) {
                 renderer->add_texture(bitmap_id.value, bitmap->data, bitmap->width, bitmap->height, sizeof(u32));
 
                 vec3 center = vec3(app_input->client_width / 2.0f, app_input->client_height / 2.0f, 1.0f);
-                auto* mesh = PushRenderElement(&group, RenderEntryTriMesh, 0);
-                generate_cube_mesh(&mesh->model, g_transient);
+                auto* mesh_el = PushRenderElement(&group, RenderEntryTriMesh, 0);
+                mesh_el->model.vertices = mesh->vertices;
+                mesh_el->model.uv = mesh->uv;
+                mesh_el->model.triangles = mesh->triangles;
+                mesh_el->model.uv_indicies = mesh->uv_indices;
+                mesh_el->model.normals = mesh->normals;
 
-                mesh->instances = Array<MeshInstance>::create(2, g_transient);
+                mesh_el->instances = Array<MeshInstance>::create(2, g_transient);
 
                 const vec3 up(0.0f, 1.0f, 0.0f);
                 const vec3 right(1.0f, 0.0f, 0.0f);
-                mesh->instances[0].transform.scale = vec3(1.0f, 1.0f, 1.0f);
-                mesh->instances[0].transform.position = vec3(0, 0, 4);
-                mesh->instances[0].transform.rotation = angle_axis((f32)app_input->t * 0.5f, up);
-                mesh->instances[0].colors = global_color_palette.to_array();
-                mesh->instances[0].texture_id = TextureId{ .v = (i32)bitmap_id.value };
-                mesh->instances[0].texture_wrap_mode = TextureWrapMode__Stretch;
-                mesh->instances[0].material = {
+                mesh_el->instances[0].transform.scale = vec3(1.0f, 1.0f, 1.0f);
+                mesh_el->instances[0].transform.position = vec3(0, 0, 4);
+                mesh_el->instances[0].transform.rotation = angle_axis((f32)app_input->t * 0.5f, up);
+                mesh_el->instances[0].colors = global_color_palette.to_array();
+                mesh_el->instances[0].texture_id = TextureId{ .v = (i32)bitmap_id.value };
+                mesh_el->instances[0].texture_wrap_mode = TextureWrapMode__Stretch;
+                mesh_el->instances[0].material = {
                     .gls = 51.2f, //
                     .specular = vec4(0.582f, 0.557f, 0.491f, 1.0f),
                     .diffuse = vec4(0.659f, 0.608f, 0.475f, 1.0f),
@@ -504,11 +511,11 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     auto colors = Array<vec4>::create(1, *g_transient);
                     colors[0] = WHITE;
                     vec3 P = vec3(sin((f32)app_input->t) * 3.0f, 1.0f, 2.0f);
-                    mesh->instances[1].transform.scale = vec3(0.1f, 0.1f, 0.1f);
-                    mesh->instances[1].transform.position = P;
-                    mesh->instances[1].transform.rotation = angle_axis(0, up);
-                    mesh->instances[1].colors = colors;
-                    mesh->instances[1].material = {
+                    mesh_el->instances[1].transform.scale = vec3(0.1f, 0.1f, 0.1f);
+                    mesh_el->instances[1].transform.position = P;
+                    mesh_el->instances[1].transform.rotation = angle_axis(0, up);
+                    mesh_el->instances[1].colors = colors;
+                    mesh_el->instances[1].material = {
                         .gls = 1.0f,      //
                         .specular = {},   //
                         .diffuse = {},    //
@@ -520,9 +527,9 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
 
                 // mesh->instances[2].colors = global_color_palette.to_array();
 
-                mesh->world_to_view = camera_get_view(state->camera);
-                mesh->view_to_clip = perspective(60.0f, aspect_ratio, 0.1, 1000.0);
-                mesh->camera_position = vec4(state->camera.m_position, 1.0f);
+                mesh_el->world_to_view = camera_get_view(state->camera);
+                mesh_el->view_to_clip = perspective(60.0f, aspect_ratio, 0.1, 1000.0);
+                mesh_el->camera_position = vec4(state->camera.m_position, 1.0f);
 
                 if (true) {
                     auto* plane_mesh = PushRenderElement(&group, RenderEntryTriMesh, 0);
@@ -534,12 +541,8 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     plane_mesh->instances[0].transform.rotation = angle_axis(0, up);
                     plane_mesh->instances[0].colors = global_color_palette.to_array();
                     plane_mesh->instances[0].texture_id = TextureId{ .v = (i32)bitmap_id.value };
-                    plane_mesh->instances[0].material = { 
-                        .gls = 32.0f, 
-                        .specular = WHITE, 
-                        .diffuse = WHITE, 
-                        .ambient = {},
-                        .emission = {}
+                    plane_mesh->instances[0].material = {
+                        .gls = 32.0f, .specular = WHITE, .diffuse = WHITE, .ambient = {}, .emission = {}
                     };
 
                     plane_mesh->model.uv[0] = vec2(0.0f, 0.0f);

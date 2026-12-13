@@ -3,8 +3,10 @@
 #include <platform/platform.hpp>
 #include <platform/types.hpp>
 
-#include <core/memory_arena.hpp>
 #include <core/array.hpp>
+#include <core/memory_arena.hpp>
+
+#include <math/vec4.hpp>
 
 #include <engine/hugin_file_formats.hpp>
 
@@ -45,6 +47,16 @@ struct LoadedFont {
     void* bitmap;
 };
 
+struct LoadedMesh {
+    Array<vec4> vertices;
+    Array<vec2> uv;
+    Array<ivec3> triangles;
+    Array<ivec3> uv_indices;
+    Array<vec3> normals; // per triangle
+
+    void* data;
+};
+
 enum AssetState {
     AssetState_Unloaded = 0,
     AssetState_Queued,
@@ -57,6 +69,7 @@ struct AssetMemoryHeader {
         LoadedBitmap bitmap;
         LoadedAudio audio;
         LoadedFont font;
+        LoadedMesh mesh;
     };
 };
 
@@ -91,13 +104,16 @@ auto get_bitmap_meta(GameAssets* game_assets, BitmapId id) -> BitmapMeta;
 auto get_bitmap(GameAssets* game_assets, BitmapId id) -> LoadedBitmap*;
 auto get_audio(GameAssets* game_assets, AudioId id) -> LoadedAudio*;
 auto get_font(GameAssets* game_assets, FontId id) -> LoadedFont*;
+auto get_mesh(GameAssets* game_assets, MeshId id) -> LoadedMesh*;
 
 auto load_bitmap(GameAssets* game_assets, BitmapId id) -> void;
 auto load_audio(GameAssets* game_assets, AudioId id) -> void;
 auto load_font(GameAssets* game_assets, FontId id) -> void;
+auto load_mesh(GameAssets* game_assets, MeshId id) -> void;
 
 auto get_first_bitmap_id(GameAssets* game_assets, AssetGroupId asset_group_id) -> BitmapId;
 auto get_closest_bitmap_id(GameAssets* game_assets, AssetGroupId asset_group_id, AssetTagId tag_id, f32 value) -> BitmapId;
 auto get_first_bitmap_meta(GameAssets* game_assets, AssetGroupId asset_group_id) -> BitmapMeta;
 auto get_first_audio(GameAssets* game_assets, AssetGroupId asset_group_id) -> AudioId;
 auto get_first_font_id(GameAssets* game_assets, AssetGroupId asset_group_id) -> FontId;
+auto get_first_mesh_id(GameAssets* game_assets, AssetGroupId asset_group_id) -> MeshId;

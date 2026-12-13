@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cassert>
-#include <cstdio>
 
 #include <platform/assert.hpp>
 #include <platform/types.hpp>
@@ -21,6 +20,13 @@ template <typename T> struct Array {
     static auto create(Size count, MemoryArena* arena) -> Array<T> {
         Array<T> result;
         result.init_arena(*arena, count);
+        return result;
+    }
+
+    static auto from_memory_slice(Size count, void* memory) -> Array<T> {
+        Array<T> result;
+        result.m_count = count;
+        result.m_data = (T*)memory;
         return result;
     }
 

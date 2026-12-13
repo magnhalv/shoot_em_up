@@ -154,11 +154,9 @@ enum TextureWrapMode {
 
 struct TriMesh {
     Array<vec4> vertices;
-    Array<vec3> normals;
     Array<vec2> uv;
-
+    Array<vec3> normals;
     Array<ivec3> triangles;
-    Array<ivec3> normal_indicies;
     Array<ivec3> uv_indicies;
 };
 

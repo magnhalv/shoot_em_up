@@ -39,6 +39,10 @@ static PLATFORM_WORK_QUEUE_CALLBACK(load_asset_work) {
         Platform->read_file(&work->handle, work->offset, work->size, work->asset->asset_memory->font.code_points);
         work->asset->state = AssetState_Loaded;
     }
+    if (work->asset->asset_memory->asset_type == AssetType_Mesh) {
+        Platform->read_file(&work->handle, work->offset, work->size, work->asset->asset_memory->mesh.data);
+        work->asset->state = AssetState_Loaded;
+    }
     end_task(work->task);
 }
 
@@ -59,6 +63,22 @@ auto get_bitmap(GameAssets* game_assets, BitmapId id) -> LoadedBitmap* {
     }
     else {
         load_bitmap(game_assets, id);
+    }
+
+    return result;
+}
+
+auto get_mesh(GameAssets* game_assets, MeshId id) -> LoadedMesh* {
+    LoadedMesh* result = nullptr;
+
+    Assert(id.v < game_assets->asset_count);
+    Asset* asset = game_assets->assets + id.v;
+
+    if (asset->state == AssetState_Loaded) {
+        result = &asset->asset_memory->mesh;
+    }
+    else {
+        load_mesh(game_assets, id);
     }
 
     return result;
@@ -122,6 +142,58 @@ auto load_bitmap(GameAssets* game_assets, BitmapId id) -> void {
 
             LoadAssetWork* work = allocate<LoadAssetWork>(task->memory);
             work->size = size;
+            work->offset = meta->data_offset;
+            work->asset = asset;
+            work->task = task;
+            Assert(game_assets->asset_files[0].platform != nullptr);
+            work->handle = game_assets->asset_files[asset->asset_file_index];
+            assert(Platform->add_work_queue_entry != nullptr);
+            Platform->add_work_queue_entry(Task_System->queue, load_asset_work, work);
+            asset->state = AssetState_Queued;
+        }
+        else {
+            printf("No tasks available!\n");
+        }
+    }
+}
+
+auto load_mesh(GameAssets* game_assets, MeshId id) -> void {
+    if (game_assets->asset_files_count == 0) {
+        return;
+    }
+    Assert(game_assets->is_initialized);
+    Assert(id.v < game_assets->asset_count);
+    AssetMeta* meta = game_assets->assets_meta + id.v;
+    Asset* asset = game_assets->assets + id.v;
+
+    if (asset->state == AssetState_Unloaded) {
+        TaskWithMemory* task = begin_task(Task_System);
+
+        if (task) {
+            Assert(asset->asset_memory == NULL);
+            asset->asset_memory = allocate<AssetMemoryHeader>(game_assets->memory);
+
+            asset->asset_memory->asset_type = AssetType_Mesh;
+            u8* data = allocate<u8>(game_assets->memory, meta->mesh.data_size);
+            asset->asset_memory->mesh.data = data;
+
+            asset->asset_memory->mesh.vertices = Array<vec4>::from_memory_slice(meta->mesh.vertex_count, data);
+            data += sizeof(vec4) * meta->mesh.vertex_count;
+
+            asset->asset_memory->mesh.uv = Array<vec2>::from_memory_slice(meta->mesh.uv_count, data);
+            data += sizeof(vec2) * meta->mesh.uv_count;
+
+            asset->asset_memory->mesh.triangles = Array<ivec3>::from_memory_slice(meta->mesh.triangle_count, data);
+            data += sizeof(ivec3) * meta->mesh.triangle_count;
+
+            asset->asset_memory->mesh.uv_indices = Array<ivec3>::from_memory_slice(meta->mesh.uv_index_count, data);
+            data += sizeof(ivec3) * meta->mesh.uv_index_count;
+
+            asset->asset_memory->mesh.normals = Array<vec3>::from_memory_slice(meta->mesh.normal_count, data);
+            data += sizeof(vec3) * meta->mesh.normal_count;
+
+            LoadAssetWork* work = allocate<LoadAssetWork>(task->memory);
+            work->size = meta->mesh.data_size;
             work->offset = meta->data_offset;
             work->asset = asset;
             work->task = task;
@@ -298,7 +370,7 @@ auto initialize_game_assets(MemoryArena* permanent) -> GameAssets* {
                     mem_group->first_asset_index = game_assets->asset_count;
 
                     for (auto asset_idx = asset_group->first_asset_index;
-                         asset_idx < asset_group->one_past_last_asset_index; asset_idx++) {
+                        asset_idx < asset_group->one_past_last_asset_index; asset_idx++) {
                         AssetMeta* file_meta = file_assets_meta + asset_idx;
                         game_assets->assets_meta[game_assets->asset_count] = *file_meta;
                         game_assets->assets[game_assets->asset_count].asset_file_index = file_idx;
@@ -307,7 +379,7 @@ auto initialize_game_assets(MemoryArena* permanent) -> GameAssets* {
 
                     mem_group->first_asset_tag_index = game_assets->asset_tag_count;
                     for (auto file_asset_tag_idx = asset_group->first_asset_tag_index;
-                         file_asset_tag_idx < asset_group->one_past_last_asset_tag_index; file_asset_tag_idx++) {
+                        file_asset_tag_idx < asset_group->one_past_last_asset_tag_index; file_asset_tag_idx++) {
 
                         AssetTag* tag = game_assets->asset_tags + game_assets->asset_tag_count++;
                         *tag = *(file_asset_tags + file_asset_tag_idx);
@@ -391,4 +463,15 @@ auto get_first_font_id(GameAssets* game_assets, AssetGroupId asset_group_id) -> 
     }
 
     return FontId{ result };
+}
+
+auto get_first_mesh_id(GameAssets* game_assets, AssetGroupId asset_group_id) -> MeshId {
+    u32 result = 0;
+
+    AssetGroup* group = game_assets->asset_groups + asset_group_id;
+    if (group->first_asset_index < group->one_past_last_asset_index) {
+        result = group->first_asset_index;
+    }
+
+    return MeshId{ result };
 }

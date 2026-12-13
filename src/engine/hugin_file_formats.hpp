@@ -17,6 +17,10 @@ struct AudioId {
 struct FontId {
     u32 value;
 };
+
+struct MeshId {
+    u32 v;
+};
 #pragma pack(pop)
 
 enum AssetGroupId : u32 {
@@ -39,6 +43,9 @@ enum AssetGroupId : u32 {
     // Fonts
     AssetGroupId_Fonts_Ubuntu,
 
+    // Meshes
+    AssetGroupId_Mesh_Cube,
+
     AssetGroupId_Count
 };
 
@@ -47,6 +54,7 @@ enum AssetType {
     AssetType_Audio,
     AssetType_Bitmap,
     AssetType_Font,
+    AssetType_Mesh,
     AssetType_Count
 };
 
@@ -91,6 +99,15 @@ struct FontMeta {
     i32 bitmap_size_per_pixel;
 };
 
+struct MeshMeta {
+    i32 vertex_count;
+    i32 uv_count;
+    i32 triangle_count;
+    i32 uv_index_count;
+    i32 normal_count;
+    i32 data_size;
+};
+
 struct BitmapMeta {
     u32 dim[2];
     vec2 align_percentage;
@@ -108,6 +125,7 @@ struct AssetMeta {
         BitmapMeta bitmap;
         AudioMeta audio;
         FontMeta font;
+        MeshMeta mesh;
     };
 };
 
