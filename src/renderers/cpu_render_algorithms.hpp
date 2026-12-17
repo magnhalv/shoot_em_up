@@ -121,7 +121,7 @@ auto inline generate_mip_map_texture(u32* data, i32 width, i32 height, MemoryAre
 }
 
 auto inline render_line_bresenham_x(
-    i32 xs, i32 ys, i32 xe, i32 ye, i32 dx, i32 dy, u32 color, Rectangle2i clip_rect, Framebuffer& buffer) {
+    i32 xs, i32 ys, i32 xe, i32 ye, i32 dx, i32 dy, u32 color, Rectangle2i clip_rect, Buffer2D& buffer) {
     i32 e = -(dx >> 1);
 
     i32 y_inc = dy > 0 ? 1 : -1;
@@ -143,7 +143,7 @@ auto inline render_line_bresenham_x(
 }
 
 auto inline render_line_bresenham_y(
-    i32 xs, i32 ys, i32 xe, i32 ye, i32 dx, i32 dy, u32 color, Rectangle2i clip_rect, Framebuffer& buffer) {
+    i32 xs, i32 ys, i32 xe, i32 ye, i32 dx, i32 dy, u32 color, Rectangle2i clip_rect, Buffer2D& buffer) {
     i32 e = -(dy >> 1);
 
     i32 x = xs;
@@ -154,7 +154,7 @@ auto inline render_line_bresenham_y(
 
     while (y <= ye) {
         if (is_inside(ivec2(x, y), clip_rect)) {
-            buffer.set_pixel(x, y, color);
+            buffer.set(x, y, color);
         }
 
         y++;
@@ -166,7 +166,7 @@ auto inline render_line_bresenham_y(
     }
 }
 
-auto inline render_line_bresenham(vec2 start, vec2 end, vec4 color, Rectangle2i clip_rect, Framebuffer& buffer) -> void {
+auto inline render_line_bresenham(vec2 start, vec2 end, vec4 color, Rectangle2i clip_rect, Buffer2D& buffer) -> void {
     i32 xs = round_f32_to_i32(start.x);
     i32 xe = round_f32_to_i32(end.x);
     i32 ys = round_f32_to_i32(start.y);
@@ -195,22 +195,22 @@ auto inline render_line_bresenham(vec2 start, vec2 end, vec4 color, Rectangle2i 
     }
 }
 
-auto inline set_pixel(i32 x, i32 y, u32 color, Rectangle2i clip_rect, Framebuffer& buffer) {
+auto inline set_pixel(i32 x, i32 y, u32 color, Rectangle2i clip_rect, Buffer2D& buffer) {
     if (is_inside(ivec2(x, y), clip_rect)) {
-        buffer.set_pixel(x, y, color);
+        buffer.set(x, y, color);
     }
 }
 
-auto inline set_pixel_with_z_buffer(i32 x, i32 y, f32 z, u32 color, Rectangle2i clip_rect, Framebuffer& buffer) {
-    f32 curr_z = buffer.z_buffer[y * buffer.width + x];
+auto inline set_pixel_with_z_buffer(i32 x, i32 y, f32 z, u32 color, Rectangle2i clip_rect, FrameBuffer& buffer) {
+    f32* curr_z = buffer.z.get_pixel_f32(x, y);
     // z > curr_z even though z grows forward. This is due to the 1/z which gives a smaller z-component the further away it is.
-    if (is_inside(ivec2(x, y), clip_rect) && z > curr_z) {
-        buffer.set_pixel(x, y, color);
-        buffer.z_buffer[y * buffer.width + x] = z;
+    if (is_inside(ivec2(x, y), clip_rect) && z > *curr_z) {
+        buffer.color.set(x, y, color);
+        buffer.z.set_f32(x, y, z);
     }
 }
 
-auto inline set_pixels(i32 x_start, i32 x_end, i32 y, u32 color, Rectangle2i clip_rect, Framebuffer& buffer) {
+auto inline set_pixels(i32 x_start, i32 x_end, i32 y, u32 color, Rectangle2i clip_rect, Buffer2D& buffer) {
     if (!in_range(clip_rect.min_y, y, clip_rect.max_y)) {
         return;
     }
@@ -220,7 +220,7 @@ auto inline set_pixels(i32 x_start, i32 x_end, i32 y, u32 color, Rectangle2i cli
     set_memory_u32(buffer.get_pixel(x_start, y), color, x_end - x_start);
 }
 
-auto inline set_8_pixels(i32 x, i32 y, i32 cx, i32 cy, u32 color, Rectangle2i clip_rect, Framebuffer& buffer) {
+auto inline set_8_pixels(i32 x, i32 y, i32 cx, i32 cy, u32 color, Rectangle2i clip_rect, Buffer2D& buffer) {
     set_pixel(cx + x, cy + y, color, clip_rect, buffer);
     set_pixel(cx - x, cy + y, color, clip_rect, buffer);
 
@@ -234,7 +234,7 @@ auto inline set_8_pixels(i32 x, i32 y, i32 cx, i32 cy, u32 color, Rectangle2i cl
     set_pixel(cx - y, cy - x, color, clip_rect, buffer);
 }
 
-auto inline fill_8_pixels(i32 x, i32 y, i32 cx, i32 cy, u32 color, Rectangle2i clip_rect, Framebuffer& buffer) {
+auto inline fill_8_pixels(i32 x, i32 y, i32 cx, i32 cy, u32 color, Rectangle2i clip_rect, Buffer2D& buffer) {
     set_8_pixels(x, y, cx, cy, color, clip_rect, buffer);
     {
         // Note, order matters here! Assuming that start < end
@@ -278,7 +278,7 @@ auto inline fill_8_pixels(i32 x, i32 y, i32 cx, i32 cy, u32 color, Rectangle2i c
     }
 }
 
-auto inline render_circle_bresenham(vec2 P, f32 radius, vec4 color, Rectangle2i clip_rect, Framebuffer& buffer) -> void {
+auto inline render_circle_bresenham(vec2 P, f32 radius, vec4 color, Rectangle2i clip_rect, Buffer2D& buffer) -> void {
     i32 x = 0;
     i32 y = round_f32_to_i32(radius);
     i32 e = -y;
@@ -297,7 +297,7 @@ auto inline render_circle_bresenham(vec2 P, f32 radius, vec4 color, Rectangle2i 
     }
 }
 
-auto inline render_filled_circle_bresenham(vec2 P, f32 radius, vec4 color, Rectangle2i clip_rect, Framebuffer& buffer) -> void {
+auto inline render_filled_circle_bresenham(vec2 P, f32 radius, vec4 color, Rectangle2i clip_rect, Buffer2D& buffer) -> void {
     i32 x = 0;
     i32 y = round_f32_to_i32(radius);
     i32 e = -y;
@@ -357,7 +357,7 @@ auto inline interpolate_f32(i32 i0, f32 d0, i32 i1, f32 d1, MemoryArena* arena) 
 }
 
 auto inline rasterize_line_gambetta_internal(
-    vec3 P0, vec3 P1, u32 color, Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena) -> void {
+    vec3 P0, vec3 P1, u32 color, Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena) -> void {
     if (abs(P1.x - P0.x) > abs(P1.y - P0.y)) {
         if (P0.x > P1.x) {
             vec3_swap(P0, P1);
@@ -368,7 +368,7 @@ auto inline rasterize_line_gambetta_internal(
         i32 y1 = round_f32_to_i32(P1.y);
         Array<i32> ys = interpolate_i32(x0, y0, x1, y1, arena);
         for (i32 x = x0; x <= x1; x++) {
-            set_pixel(x, ys[x - x0], color, clip_rect, buffer);
+            set_pixel(x, ys[x - x0], color, clip_rect, buffer.color);
         }
     }
     else {
@@ -381,13 +381,13 @@ auto inline rasterize_line_gambetta_internal(
         i32 y1 = round_f32_to_i32(P1.y);
         Array<i32> xs = interpolate_i32(y0, x0, y1, x1, arena);
         for (i32 y = y0; y <= y1; y++) {
-            set_pixel(xs[y - y0], y, color, clip_rect, buffer);
+            set_pixel(xs[y - y0], y, color, clip_rect, buffer.color);
         }
     }
 }
 
 auto inline render_line_gambetta_intensity_internal(vec3 P0, vec3 P1, f32 h0, f32 h1, vec4 color_l1,
-    Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena) -> void {
+    Rectangle2i clip_rect, Buffer2D& buffer, MemoryArena* arena) -> void {
     if (abs(P1.x - P0.x) > abs(P1.y - P0.y)) {
         if (P0.x > P1.x) {
             vec3_swap(P0, P1);
@@ -424,21 +424,21 @@ auto inline render_line_gambetta_intensity_internal(vec3 P0, vec3 P1, f32 h0, f3
     }
 }
 
-auto inline render_line_gambetta(vec3 P0, vec3 P1, vec4 color, Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena)
+auto inline render_line_gambetta(vec3 P0, vec3 P1, vec4 color, Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena)
     -> void {
     u32 c = pack_color_8x4(color);
     rasterize_line_gambetta_internal(P0, P1, c, clip_rect, buffer, arena);
 }
 
 auto inline rasterize_triangle_writeframe_gambetta(
-    vec3 P0, vec3 P1, vec3 P2, vec4 color, Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena) -> void {
+    vec3 P0, vec3 P1, vec3 P2, vec4 color, Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena) -> void {
     render_line_gambetta(P0, P1, color, clip_rect, buffer, arena);
     render_line_gambetta(P1, P2, color, clip_rect, buffer, arena);
     render_line_gambetta(P2, P0, color, clip_rect, buffer, arena);
 }
 
 auto inline rasterize_triangle_filled_gambetta(
-    vec3 P0, vec3 P1, vec3 P2, vec4 color, Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena) -> void {
+    vec3 P0, vec3 P1, vec3 P2, vec4 color, Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena) -> void {
 
     // P0 on the bottom, P2 on top
     if (P1.y < P0.y) {
@@ -608,7 +608,7 @@ auto inline rasterize_triangle(                                    //
     vec4 color,                                                    //
     TriangleAttribute attr,                                        //
     Array<Light> lights, vec4 camera_pos,                          //
-    Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena //
+    Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena //
     ) -> void {
 
     // u32 packed_color = pack_color_8x4(color);
@@ -696,59 +696,64 @@ auto inline rasterize_triangle(                                    //
                     // woho, we have the point in word space now.
                     vec3 P_W = ((P1_W * b1) + (P2_W * b2) + (P3_W * b3)) / one_over_w;
 
-                    vec4 m_diff = color;
-                    if (attr.texture) {
-                        vec2 f = ((b1 * uv1) + (b2 * uv2) + (b3 * uv3));
-                        f32 g = (b1)*z1 + (b2)*z2 + (b3)*z3;
+                    { // if color
+                        vec4 m_diff = color;
+                        // if texture
+                        if (attr.texture) {
+                            vec2 f = ((b1 * uv1) + (b2 * uv2) + (b3 * uv3));
+                            f32 g = (b1)*z1 + (b2)*z2 + (b3)*z3;
 
-                        vec2 duv_dx = ((df_dx * g) - (f * dg_dx)) / (g * g);
-                        vec2 duv_dy = ((df_dy * g) - (f * dg_dy)) / (g * g);
+                            vec2 duv_dx = ((df_dx * g) - (f * dg_dx)) / (g * g);
+                            vec2 duv_dy = ((df_dy * g) - (f * dg_dy)) / (g * g);
 
-                        vec2 uv = f / g;
+                            vec2 uv = f / g;
 
-                        m_diff = tex_sample_trilinear_linear1(attr.texture, attr.texture_wrap_mode, uv, duv_dx, duv_dy);
-                    }
+                            m_diff = tex_sample_trilinear_linear1(attr.texture, attr.texture_wrap_mode, uv, duv_dx, duv_dy);
+                        }
 
-                    m_diff.x = m_diff.x * attr.material.diffuse.x;
-                    m_diff.y = m_diff.y * attr.material.diffuse.y;
-                    m_diff.z = m_diff.z * attr.material.diffuse.z;
+                        m_diff.x = m_diff.x * attr.material.diffuse.x;
+                        m_diff.y = m_diff.y * attr.material.diffuse.y;
+                        m_diff.z = m_diff.z * attr.material.diffuse.z;
 
-                    vec4 c_out = {};
-                    for (auto& light : lights) {
-                        vec4 s_diff = srgb_to_linear1(light.color);
-                        vec4 s_spec = srgb_to_linear1(light.color);
-                        vec3 l = normalized(light.point.P - P_W);
-                        vec3 n = attr.N_world;
-                        vec4 c_spec = {};
-                        {
-                            f32 n_dot_l = dot(n, l);
-                            if (n_dot_l > 0.0f) {
-                                vec3 v = normalized(camera_pos.xyz() - P_W);
-                                vec3 r = normalized((2.0f * (dot(n, l)) * n) - l);
-                                f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
-                                vec4 m_spec = attr.material.specular;
-                                c_spec.x = s_spec.x * m_spec.x * contribution;
-                                c_spec.y = s_spec.y * m_spec.y * contribution;
-                                c_spec.z = s_spec.z * m_spec.z * contribution;
+                        vec4 c_out = {};
+                        { // if lights
+                            for (auto& light : lights) {
+                                vec4 s_diff = srgb_to_linear1(light.color);
+                                vec4 s_spec = srgb_to_linear1(light.color);
+                                vec3 l = normalized(light.point.P - P_W);
+                                vec3 n = attr.N_world;
+                                vec4 c_spec = {};
+                                {
+                                    f32 n_dot_l = dot(n, l);
+                                    if (n_dot_l > 0.0f) {
+                                        vec3 v = normalized(camera_pos.xyz() - P_W);
+                                        vec3 r = normalized((2.0f * (dot(n, l)) * n) - l);
+                                        f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
+                                        vec4 m_spec = attr.material.specular;
+                                        c_spec.x = s_spec.x * m_spec.x * contribution;
+                                        c_spec.y = s_spec.y * m_spec.y * contribution;
+                                        c_spec.z = s_spec.z * m_spec.z * contribution;
+                                    }
+                                }
+                                vec4 c_diff = {};
+                                {
+                                    f32 contribution = hm::max(dot(n, l), 0.0f);
+                                    c_diff.x = s_diff.x * m_diff.x * contribution;
+                                    c_diff.y = s_diff.y * m_diff.y * contribution;
+                                    c_diff.z = s_diff.z * m_diff.z * contribution;
+                                }
+                                c_out = c_out + c_spec + c_diff;
                             }
+
+                            vec4 c_ambi = srgb_to_linear1(attr.material.ambient);
+                            vec4 c_emis = srgb_to_linear1(attr.material.emission);
+                            c_out = c_out + c_ambi + c_emis;
+                            c_out.w = m_diff.w;
                         }
-                        vec4 c_diff = {};
-                        {
-                            f32 contribution = hm::max(dot(n, l), 0.0f);
-                            c_diff.x = s_diff.x * m_diff.x * contribution;
-                            c_diff.y = s_diff.y * m_diff.y * contribution;
-                            c_diff.z = s_diff.z * m_diff.z * contribution;
-                        }
-                        c_out = c_out + c_spec + c_diff;
+
+                        u32 packed_c_out = linear1_to_packed8x4_srgb255(c_out);
+                        set_pixel_with_z_buffer(x, y, one_over_w, packed_c_out, clip_rect, buffer);
                     }
-
-                    vec4 c_ambi = srgb_to_linear1(attr.material.ambient);
-                    vec4 c_emis = srgb_to_linear1(attr.material.emission);
-                    c_out = c_out + c_ambi + c_emis;
-                    c_out.w = m_diff.w;
-
-                    u32 packed_c_out = linear1_to_packed8x4_srgb255(c_out);
-                    set_pixel_with_z_buffer(x, y, one_over_w, packed_c_out, clip_rect, buffer);
                 }
             }
 
@@ -763,7 +768,7 @@ auto inline rasterize_triangle(                                    //
 }
 
 auto inline rasterize_shaded_triangle_gambetta(vec3 P0, vec3 P1, vec3 P2, f32 h0, f32 h1, f32 h2, vec4 color,
-    Rectangle2i clip_rect, Framebuffer& buffer, MemoryArena* arena) -> void {
+    Rectangle2i clip_rect, Buffer2D& buffer, MemoryArena* arena) -> void {
 
     if (P1.y < P0.y) {
         vec3_swap(P0, P1);
@@ -1137,7 +1142,7 @@ auto inline render_mesh_gambetta( //
     const mat4& view_to_clip,                  //
     const vec4& camera_position,               //
     bool is_wireframe,                         //
-    Rectangle2i clip_rect, Framebuffer& buffer //
+    Rectangle2i clip_rect, FrameBuffer& buffer //
     ) -> void {
     Temp temp = scratch_begin();
     for (const auto& instance : instances) {
@@ -1201,7 +1206,7 @@ auto inline render_mesh_gambetta( //
         // Projection
         auto projected_vertices = Array<vec3>::create(clip_space_vertices.count(), temp.arena);
         for (i32 i = 0; i < clip_space_vertices.count(); i++) {
-            projected_vertices[i] = project_vertex(clip_space_vertices[i], buffer.width, buffer.height);
+            projected_vertices[i] = project_vertex(clip_space_vertices[i], buffer.color.width, buffer.color.height);
         }
 
         // Rasterize

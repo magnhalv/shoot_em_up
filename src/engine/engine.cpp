@@ -995,9 +995,13 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
         TIMED_BLOCK("frame_buffers_apply");
         // u32 width = (u32)(sinf((f32)app_input->t) * ((f32)client_width / 2));
         // u32 height = (u32)(sinf((f32)app_input->t) * ((f32)client_height / 2));
-        renderer->apply_framebuffer(thread_context, state->handle_background, { 1, 1 });
-        renderer->apply_framebuffer(thread_context, state->handle_3D, { 1, 1 });
-        renderer->apply_framebuffer(thread_context, state->handle_UI, { 1, 1 });
+        renderer->apply_framebuffer(thread_context, state->handle_background, { 1, 1 }, false);
+        renderer->apply_framebuffer(thread_context, state->handle_3D, { 1, 1 }, false);
+        renderer->apply_framebuffer(thread_context, state->handle_3D, { 1, 1 }, false);
+        renderer->apply_framebuffer(thread_context, state->handle_UI, { 1, 1 }, false);
+        // vec2 pos = vec2(50.f, 50.f);
+        // vec2 dims = ivec2(512, 512);
+        // renderer->apply_framebuffer_v2(thread_context, state->handle_3D, pos, dims)
     }
 }
 

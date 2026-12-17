@@ -3,8 +3,8 @@
 #include <cstring>
 #include <renderers/cpu_render_algorithms.hpp>
 
-static Framebuffer make_buffer(i32 width, i32 height) {
-    Framebuffer buffer;
+static Buffer2D make_buffer(i32 width, i32 height) {
+    Buffer2D buffer;
     buffer.bytes_per_pixel = 4;
     buffer.height = height;
     buffer.width = width;
@@ -15,7 +15,7 @@ static Framebuffer make_buffer(i32 width, i32 height) {
 }
 
 TEST_CASE("render_line_bresenham x-major positive slope") {
-    Framebuffer buffer = make_buffer(5, 3);
+    Buffer2D buffer = make_buffer(5, 3);
     Rectangle2i rect = { 0, buffer.width, 0, buffer.height };
     vec4 color = vec4(1.0, 1.0, 1.0, 1.0);
     render_line_bresenham(vec2(0, 0), vec2(4, 2), color, rect, buffer);
@@ -30,7 +30,7 @@ TEST_CASE("render_line_bresenham x-major positive slope") {
 }
 
 TEST_CASE("render_line_bresenham horizontal line") {
-    Framebuffer buffer = make_buffer(6, 3);
+    Buffer2D buffer = make_buffer(6, 3);
     Rectangle2i rect = { 0, buffer.width, 0, buffer.height };
     render_line_bresenham(vec2(0, 1), vec2(5, 1), vec4(1, 1, 1, 1), rect, buffer);
 
@@ -41,7 +41,7 @@ TEST_CASE("render_line_bresenham horizontal line") {
 }
 
 TEST_CASE("render_line_bresenham vertical line") {
-    Framebuffer buffer = make_buffer(3, 5);
+    Buffer2D buffer = make_buffer(3, 5);
     Rectangle2i rect = { 0, buffer.width, 0, buffer.height };
     render_line_bresenham(vec2(1, 0), vec2(1, 4), vec4(1, 1, 1, 1), rect, buffer);
 
@@ -59,7 +59,7 @@ TEST_CASE("render_line_bresenham y-major positive slope") {
     // y=2: set(1,2); e+=2->0; x=2, e-=4->-4
     // y=3: set(2,3); e+=2->-2; no x
     // y=4: set(2,4)
-    Framebuffer buffer = make_buffer(3, 5);
+    Buffer2D buffer = make_buffer(3, 5);
     Rectangle2i rect = { 0, buffer.width, 0, buffer.height };
     render_line_bresenham(vec2(0, 0), vec2(2, 4), vec4(1, 1, 1, 1), rect, buffer);
 
@@ -74,8 +74,8 @@ TEST_CASE("render_line_bresenham y-major positive slope") {
 
 TEST_CASE("render_line_bresenham reversed endpoints draw same pixels") {
     i32 w = 5, h = 3;
-    Framebuffer buf1 = make_buffer(w, h);
-    Framebuffer buf2 = make_buffer(w, h);
+    Buffer2D buf1 = make_buffer(w, h);
+    Buffer2D buf2 = make_buffer(w, h);
     Rectangle2i rect = { 0, w, 0, h };
     vec4 color = vec4(1, 1, 1, 1);
 
@@ -90,7 +90,7 @@ TEST_CASE("render_line_bresenham reversed endpoints draw same pixels") {
 
 TEST_CASE("render_line_bresenham clipping excludes out-of-bounds pixels") {
     // Line (0,0)->(4,4), clip to x:[1,4) y:[1,4) — corners (0,0) and (4,4) must not be written
-    Framebuffer buffer = make_buffer(5, 5);
+    Buffer2D buffer = make_buffer(5, 5);
     Rectangle2i rect = { 1, 4, 1, 4 };
     render_line_bresenham(vec2(0, 0), vec2(4, 4), vec4(1, 1, 1, 1), rect, buffer);
 
@@ -104,7 +104,7 @@ TEST_CASE("render_line_bresenham clipping excludes out-of-bounds pixels") {
 }
 
 TEST_CASE("render_line_bresenham single point") {
-    Framebuffer buffer = make_buffer(3, 3);
+    Buffer2D buffer = make_buffer(3, 3);
     Rectangle2i rect = { 0, buffer.width, 0, buffer.height };
     render_line_bresenham(vec2(1, 1), vec2(1, 1), vec4(1, 1, 1, 1), rect, buffer);
 

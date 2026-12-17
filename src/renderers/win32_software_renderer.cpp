@@ -35,13 +35,13 @@ struct WindowDimension {
 
 struct Win32RenderInfo {
     BITMAPINFO Info;
-    Framebuffer buffer;
+    Buffer2D offscreen_buffer;
 };
 
 // TODO: This should probably go to an arena
 struct SWRendererState {
     Win32RenderInfo platform_render_info;
-    StackSwapBackList<Framebuffer, 5> framebuffers;
+    StackList<FrameBuffer, 5> frame_buffers;
     MemoryArena permanent;
     MemoryArena transient;
 
@@ -61,35 +61,26 @@ static WindowDimension get_window_dimension(HWND window) {
     return result;
 }
 
-internal void resize_frame_buffer(Framebuffer* buffer, int width, int height) {
+internal void resize_buffer_2D(Buffer2D* buffer, i32 width, i32 height, i32 bytes_per_pixel) {
     // TODO: Bulletproof this
     // Maybe don't free first, free after, then free first if that fails. I.e. if VirtualAlloc fails.
     if (buffer->memory) {
         VirtualFree(buffer->memory, 0, MEM_RELEASE);
     }
-    if (buffer->z_buffer.m_data) {
-        VirtualFree(buffer->z_buffer.m_data, 0, MEM_RELEASE);
-    }
-
-    u64 entry_count = width * height;
     buffer->width = width;
     buffer->height = height;
-    buffer->bytes_per_pixel = BYTES_PER_PIXEL;
+    buffer->bytes_per_pixel = bytes_per_pixel;
     buffer->memory_size = buffer->bytes_per_pixel * (buffer->width * buffer->height);
     buffer->memory = VirtualAlloc(0, buffer->memory_size, MEM_COMMIT, PAGE_READWRITE);
-    buffer->z_buffer.init(                                                            //
-        (f32*)VirtualAlloc(0, entry_count * sizeof(f32), MEM_COMMIT, PAGE_READWRITE), //
-        entry_count                                                                   //
-    );
     buffer->pitch = buffer->width * buffer->bytes_per_pixel;
     // Should always be 64KB aligned from virtual alloc
     Assert(is_aligned(buffer->memory, KiloBytes(64)));
 }
 static void resize_dib_section(Win32RenderInfo* info, int width, int height) {
-    resize_frame_buffer(&info->buffer, width, height);
+    resize_buffer_2D(&info->offscreen_buffer, width, height, BYTES_PER_PIXEL);
     info->Info.bmiHeader.biSize = sizeof(info->Info.bmiHeader);
-    info->Info.bmiHeader.biWidth = info->buffer.width;
-    info->Info.bmiHeader.biHeight = info->buffer.height;
+    info->Info.bmiHeader.biWidth = info->offscreen_buffer.width;
+    info->Info.bmiHeader.biHeight = info->offscreen_buffer.height;
     info->Info.bmiHeader.biPlanes = 1;
     info->Info.bmiHeader.biBitCount = BYTES_PER_PIXEL * 8;
     info->Info.bmiHeader.biCompression = BI_RGB;
@@ -119,7 +110,7 @@ inline auto srgb_to_linear1_2(vec4 color) -> color_v8 {
     return result;
 }
 
-static void draw_rectangle(Rectangle2f rect, vec4 color, f32 border_thickness, vec4 border_color, Tile* tile, Framebuffer* buffer) {
+static void draw_rectangle(Rectangle2f rect, vec4 color, f32 border_thickness, vec4 border_color, Tile* tile, Buffer2D* buffer) {
     if (color.a <= 0.0f) {
         return;
     }
@@ -214,7 +205,7 @@ static void draw_rectangle(Rectangle2f rect, vec4 color, f32 border_thickness, v
     }
 }
 
-static void clear_check_pattern(Framebuffer& buffer, Tile* tile, vec4 color1, vec4 color2) {
+static void clear_check_pattern(FrameBuffer& buffer, Tile* tile, vec4 color1, vec4 color2) {
     tile->is_dirty = true;
     u32 packed_color1 = pack_color_8x4(color1);
     u32 packed_color2 = pack_color_8x4(color2);
@@ -225,12 +216,12 @@ static void clear_check_pattern(Framebuffer& buffer, Tile* tile, vec4 color1, ve
     u32 max_y = hm::min(tile->rect.max_y, buffer.height);
 
     for (u32 y = min_y; y < max_y; y++) {
-        u32* pixel_dest = ((u32*)buffer.memory + (y * buffer.width)) + (min_x);
         for (u32 x = min_x; x < max_x; x++) {
             u32 color = (y + x) % 2 == 0 ? packed_color1 : packed_color2;
-            *pixel_dest++ = color;
-            buffer.z_buffer[y * buffer.width + x] = 0.0f;
+            buffer.color.set(x, y, color);
         }
+        void* dest = (void*)buffer.z.get_pixel(min_x, y);
+        clear_memory(dest, buffer.z.bytes_per_pixel * (max_x - min_x));
     }
 }
 
@@ -242,7 +233,7 @@ static auto get_texture(TextureId id) -> Texture* {
     return &state.textures[0];
 }
 
-static auto clear(i32 client_width, i32 client_height, vec4 color, Tile* tile, Framebuffer* buffer) {
+static auto clear(vec4 color, Tile* tile, FrameBuffer* buffer) {
     if (tile->is_initialized == false) {
         tile->is_dirty = true;
         tile->is_initialized = true;
@@ -253,7 +244,7 @@ static auto clear(i32 client_width, i32 client_height, vec4 color, Tile* tile, F
     u32 color_packed = pack_color_8x4(color);
 
     for (i32 y = tile->rect.min_y; y < tile->rect.max_y; y++) {
-        u32* dest = (u32*)((u8*)buffer->memory + (y * buffer->pitch) + (tile->rect.min_x * buffer->bytes_per_pixel));
+        u32* dest = buffer->color.get_pixel(tile->rect.min_x, y);
         set_memory_u32(dest, color_packed, tile->rect.max_x - tile->rect.min_x);
     }
 
@@ -279,7 +270,7 @@ static auto draw_bitmap(Quadrilateral quad,     //
     vec4 color,                                 //
     i32 texture_id, ivec2 uv_min, ivec2 uv_max, //
     f32 border_thickness, vec4 border_color,    //
-    Tile* tile, Framebuffer* buffer             //
+    Tile* tile, Buffer2D* buffer                //
 ) {
     f32 model_width = (quad.br.x - quad.bl.x);
     f32 model_height = (quad.tr.y - quad.br.y);
@@ -473,7 +464,7 @@ static auto draw_bitmap_avx2(                   //
     vec4 color,                                 //
     i32 texture_id, ivec2 uv_min, ivec2 uv_max, //
     f32 border_thickness, vec4 border_color,    //
-    Tile* tile, Framebuffer* buffer             //
+    Tile* tile, Buffer2D* buffer                //
 ) {
     f32 model_width = (quad.br.x - quad.bl.x);
     f32 model_height = (quad.tr.y - quad.br.y);
@@ -792,7 +783,7 @@ extern "C" __declspec(dllexport) RENDERER_ADD_TEXTURE(win32_renderer_add_texture
 auto execute_render_commands(i32 job_id, RenderGroup* group, //
     i32* command_render_order,                               //
     Tile* tile,                                              //
-    Framebuffer* framebuffer) -> void {
+    FrameBuffer* framebuffer) -> void {
 
     MemoryArena* transient = tctx_get_scratch(nullptr, 0);
     for (i32 i = 0; i < group->sort_keys.count(); i++) {
@@ -805,7 +796,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
         case RenderCommands_RenderEntryClear: {
             TIMED_BLOCK("render_entry_clear");
             RenderEntryClear* entry = (RenderEntryClear*)data;
-            clear(framebuffer->width, framebuffer->height, entry->color, tile, framebuffer);
+            clear(entry->color, tile, framebuffer);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryClearCheckPattern: {
@@ -823,13 +814,13 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
         case RenderCommands_RenderEntryCircle: {
             TIMED_BLOCK("render_entry_circle");
             auto entry = (RenderEntryCircle*)data;
-            render_circle_bresenham(entry->P, entry->radius, entry->color, tile->rect, *framebuffer);
+            render_circle_bresenham(entry->P, entry->radius, entry->color, tile->rect, framebuffer->color);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryFilledCircle: {
             TIMED_BLOCK("render_filled_circle");
             auto entry = (RenderEntryFilledCircle*)data;
-            render_filled_circle_bresenham(entry->P, entry->radius, entry->color, tile->rect, *framebuffer);
+            render_filled_circle_bresenham(entry->P, entry->radius, entry->color, tile->rect, framebuffer->color);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryTriangle: {
@@ -867,7 +858,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             TIMED_BLOCK("render_entry_shaded_triangle");
             auto entry = (RenderEntryShadedTriangle*)data;
             rasterize_shaded_triangle_gambetta(entry->P0, entry->P1, entry->P2, entry->h0, entry->h1, entry->h2,
-                entry->color, tile->rect, *framebuffer, transient);
+                entry->color, tile->rect, framebuffer->color, transient);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryTriMesh: {
@@ -906,7 +897,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                 entry->offset, entry->scale, entry->rotation, entry->color, //
                 entry->texture_id, entry->uv_min, entry->uv_max,            //
                 entry->border_thickness, entry->border_color,               //
-                tile, framebuffer);
+                tile, &framebuffer->color);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryQuad: {
@@ -916,7 +907,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                 entry->quad,                                  //
                 entry->color,                                 //
                 entry->border_thickness, entry->border_color, //
-                tile, framebuffer                             //
+                tile, &framebuffer->color                     //
             );
             base_address += sizeof(*entry);
         } break;
@@ -930,7 +921,7 @@ struct RenderTileJob {
     RenderGroup* group;
     i32* command_render_order;
     Tile* tile;
-    Framebuffer* framebuffer;
+    FrameBuffer* framebuffer;
 };
 
 static PLATFORM_WORK_QUEUE_CALLBACK(execute_render_tile_job) {
@@ -948,7 +939,7 @@ static PLATFORM_WORK_QUEUE_CALLBACK(execute_render_tile_job) {
 extern "C" __declspec(dllexport) RENDERER_RENDER(win32_renderer_render) {
     set_tctx_selected(thread_context);
 
-    Framebuffer* buffer = &state.framebuffers[handle.v];
+    FrameBuffer* buffer = &state.frame_buffers[handle.v];
     i32* command_render_order = merge_sort_indices(group->sort_keys.data(), group->sort_keys.count(), &state.transient);
     // if (is_multithreaded) {
     Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), &state.transient);
@@ -965,17 +956,7 @@ extern "C" __declspec(dllexport) RENDERER_RENDER(win32_renderer_render) {
     }
 
     Platform->complete_all_work(thread_context);
-    //}
-    // else {
-    //     Rectangle2i clip_rect = {};
-    //     i32 width = buffer->width;
-    //     i32 height = buffer->height;
-    //     clip_rect.max_x = width;
-    //     clip_rect.max_y = height;
-    //     Tile tile = {};
-    //     tile.rect = clip_rect;
-    //     execute_render_commands(1, group, command_render_order, &tile, buffer);
-    // }
+
     for (u32 i = 0; i < buffer->tiles.count(); i++) {
         buffer->tiles[i].is_dirty = true;
     }
@@ -989,17 +970,17 @@ extern "C" __declspec(dllexport) RENDERER_END_FRAME(win32_renderer_end_frame) {
     Win32RenderContext* win32_context = (Win32RenderContext*)context;
     HDC device_context = GetDC(win32_context->window);
 
-    i32 width = state.platform_render_info.buffer.width;
-    i32 height = state.platform_render_info.buffer.height;
+    i32 width = state.platform_render_info.offscreen_buffer.width;
+    i32 height = state.platform_render_info.offscreen_buffer.height;
 
-    u32 result = StretchDIBits(                   //
-        device_context,                           //
-        0, 0,                                     //
-        width, height, 0, 0,                      //
-        width, height,                            //
-        state.platform_render_info.buffer.memory, //
-        &state.platform_render_info.Info,         //
-        DIB_RGB_COLORS, SRCCOPY                   //
+    u32 result = StretchDIBits(                             //
+        device_context,                                     //
+        0, 0,                                               //
+        width, height, 0, 0,                                //
+        width, height,                                      //
+        state.platform_render_info.offscreen_buffer.memory, //
+        &state.platform_render_info.Info,                   //
+        DIB_RGB_COLORS, SRCCOPY                             //
     );
     if (result == 0 || result == GDI_ERROR) {
         log_error("StretchDIBits failed\n");
@@ -1009,18 +990,32 @@ extern "C" __declspec(dllexport) RENDERER_END_FRAME(win32_renderer_end_frame) {
 }
 
 extern "C" __declspec(dllexport) RENDERER_CREATE_FRAMEBUFFER(win32_renderer_create_framebuffer) {
-    Assert(!state.framebuffers.is_full());
+    Assert(!state.frame_buffers.is_full());
 
-    FrameBufferHandle handle = { .v = (i32)state.framebuffers.count() };
-    Framebuffer* f = state.framebuffers.push();
-    resize_frame_buffer(f, width, height);
-    f->tiles = generate_tiles(f->width, f->height, f->width / 8, f->height / 5, &state.permanent);
+    FrameBufferHandle handle = { .v = (i32)state.frame_buffers.count() };
+    FrameBuffer* fb = state.frame_buffers.push();
+    fb->width = width;
+    fb->height = height;
+    {
+        Buffer2D* f = &fb->color;
+        resize_buffer_2D(f, width, height, sizeof(u32));
+    }
+    {
+        Buffer2D* z = &fb->z;
+        resize_buffer_2D(z, width, height, sizeof(f32));
+    }
+    {
+        Buffer2D* f = &fb->shadow;
+        resize_buffer_2D(f, width, height, sizeof(f32));
+    }
+    fb->tiles = generate_tiles(width, height, width / 8, height / 5, &state.permanent);
+
     return handle;
 }
 
 struct ApplyFramebufferJob {
     i32 id;
-    Framebuffer* framebuffer;
+    Buffer2D* buffer;
     Tile* tile;
     ivec2 scale;
 };
@@ -1029,19 +1024,19 @@ static PLATFORM_WORK_QUEUE_CALLBACK(execute_apply_frame_buffer_job) {
     auto job = (ApplyFramebufferJob*)data;
     Assert(job);
 
-    apply_frame_buffer(job->framebuffer, job->tile, &state.platform_render_info.buffer, job->scale);
+    apply_frame_buffer(job->buffer, job->tile, &state.platform_render_info.offscreen_buffer, job->scale);
     MemoryBarrier(); // TODO: remove?
 }
 
 extern "C" __declspec(dllexport) RENDERER_APPLY_FRAMEBUFFER(win32_renderer_apply_framebuffer) {
-    Framebuffer* buffer = &state.framebuffers[handle.v];
+    FrameBuffer* fb = &state.frame_buffers[handle.v];
 
-    Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(buffer->tiles.count(), &state.transient);
-    for (u32 i = 0; i < buffer->tiles.count(); i++) {
+    Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(fb->tiles.count(), &state.transient);
+    for (u32 i = 0; i < fb->tiles.count(); i++) {
         ApplyFramebufferJob* job = &jobs[i];
         job->id = i;
-        job->framebuffer = &state.framebuffers[handle.v];
-        job->tile = &buffer->tiles[i];
+        job->buffer = &fb->color;
+        job->tile = &fb->tiles[i];
 
         job->scale = scale;
         Platform->add_work_queue_entry(thread_context->queue, execute_apply_frame_buffer_job, job);

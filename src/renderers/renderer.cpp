@@ -1,16 +1,14 @@
 #include "platform/assert.hpp"
-#include <cstdio>
 #include <renderers/renderer.hpp>
 
-auto create_frame_buffer(MemoryArena& arena, i32 width, i32 height) -> Framebuffer {
-    Framebuffer buffer = {};
+auto create_frame_buffer(MemoryArena& arena, i32 width, i32 height) -> Buffer2D {
+    Buffer2D buffer = {};
     buffer.width = width;
     buffer.height = height;
     buffer.bytes_per_pixel = BYTES_PER_PIXEL;
     buffer.pitch = buffer.width * buffer.bytes_per_pixel;
     buffer.memory_size = buffer.pitch * buffer.height;
     buffer.memory = arena.allocate(buffer.memory_size);
-    buffer.z_buffer = Array<f32>::create((u64)width * height, arena);
     return buffer;
 }
 
@@ -23,9 +21,12 @@ auto initialize_renderer_lib() -> void {
     }
 }
 
-auto apply_frame_buffer_AVX512(           //
-    Framebuffer* src_buffer, Tile* tile,  //
-    Framebuffer* dest_buffer, ivec2 scale //
+auto sample_buffer(Buffer2D* src, Buffer2D* dest) {
+}
+
+auto apply_frame_buffer_AVX512(        //
+    Buffer2D* src_buffer, Tile* tile,  //
+    Buffer2D* dest_buffer, ivec2 scale //
     ) -> void {
     if (!tile->is_dirty) {
         return;
@@ -102,7 +103,7 @@ auto apply_frame_buffer_AVX512(           //
     }
 }
 
-auto apply_frame_buffer_scalar(Framebuffer* src_buffer, Tile* tile, Framebuffer* dest_buffer, ivec2 scale) -> void {
+auto apply_frame_buffer_scalar(Buffer2D* src_buffer, Tile* tile, Buffer2D* dest_buffer, ivec2 scale) -> void {
     if (!tile->is_dirty) {
         return;
     }

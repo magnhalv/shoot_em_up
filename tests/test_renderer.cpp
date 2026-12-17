@@ -50,7 +50,7 @@ static char color_to_char(u32 color) {
     return '?';
 }
 
-static CString8 buffer_to_string(Framebuffer& buffer, MemoryArena& arena) {
+static CString8 buffer_to_string(Buffer2D& buffer, MemoryArena& arena) {
     Size row_length = buffer.width + 1; // + '\n'
     Size count = row_length * buffer.height;
     char* data = allocate<char>(arena, count + 1); // +1 for the null terminator
@@ -79,23 +79,23 @@ static u32 quadrant_color(i32 x, i32 y, i32 half_w, i32 half_h) {
     return Color_D;
 }
 
-static void fill_quadrants(Framebuffer& buffer) {
+static void fill_quadrants(Buffer2D& buffer) {
     i32 half_w = buffer.width / 2;
     i32 half_h = buffer.height / 2;
     for (i32 y = 0; y < buffer.height; y++)
         for (i32 x = 0; x < buffer.width; x++)
-            buffer.set_pixel(x, y, quadrant_color(x, y, half_w, half_h));
+            buffer.set(x, y, quadrant_color(x, y, half_w, half_h));
 }
 
-static void fill_solid(Framebuffer& buffer, u32 color) {
+static void fill_solid(Buffer2D& buffer, u32 color) {
     for (i32 y = 0; y < buffer.height; y++)
         for (i32 x = 0; x < buffer.width; x++)
-            buffer.set_pixel(x, y, color);
+            buffer.set(x, y, color);
 }
 
 // Golden reference for a full-canvas nearest-neighbor scale of a src_w x src_h
 // quadrant pattern into `dest` (offset 0,0, apply width/height == dest width/height).
-static void fill_expected_scaled_quadrants(Framebuffer& dest, i32 src_w, i32 src_h) {
+static void fill_expected_scaled_quadrants(Buffer2D& dest, i32 src_w, i32 src_h) {
     f32 scale_x = (f32)dest.width / src_w;
     f32 scale_y = (f32)dest.height / src_h;
     i32 half_w = src_w / 2;
@@ -104,7 +104,7 @@ static void fill_expected_scaled_quadrants(Framebuffer& dest, i32 src_w, i32 src
         i32 src_y = (i32)(y / scale_y);
         for (i32 x = 0; x < dest.width; x++) {
             i32 src_x = (i32)(x / scale_x);
-            dest.set_pixel(x, y, quadrant_color(src_x, src_y, half_w, half_h));
+            dest.set(x, y, quadrant_color(src_x, src_y, half_w, half_h));
         }
     }
 }
@@ -112,7 +112,7 @@ static void fill_expected_scaled_quadrants(Framebuffer& dest, i32 src_w, i32 src
 // Golden reference for placing an unscaled src_w x src_h quadrant pattern into
 // `dest` at (offset_x, offset_y), clipped to dest bounds, with `background`
 // everywhere else.
-static void fill_expected_translated_quadrants(Framebuffer& dest, u32 background, i32 src_w, i32 src_h, i32 offset_x, i32 offset_y) {
+static void fill_expected_translated_quadrants(Buffer2D& dest, u32 background, i32 src_w, i32 src_h, i32 offset_x, i32 offset_y) {
     i32 half_w = src_w / 2;
     i32 half_h = src_h / 2;
     for (i32 y = 0; y < dest.height; y++) {
@@ -120,10 +120,10 @@ static void fill_expected_translated_quadrants(Framebuffer& dest, u32 background
             i32 src_x = x - offset_x;
             i32 src_y = y - offset_y;
             if (src_x >= 0 && src_x < src_w && src_y >= 0 && src_y < src_h) {
-                dest.set_pixel(x, y, quadrant_color(src_x, src_y, half_w, half_h));
+                dest.set(x, y, quadrant_color(src_x, src_y, half_w, half_h));
             }
             else {
-                dest.set_pixel(x, y, background);
+                dest.set(x, y, background);
             }
         }
     }
@@ -131,13 +131,13 @@ static void fill_expected_translated_quadrants(Framebuffer& dest, u32 background
 
 // Checkerboard: every other pixel is transparent (0), forcing per-pixel
 // select/masking behaviour rather than a single block copy/skip.
-static void fill_checkerboard(Framebuffer& buffer, u32 opaque_color) {
+static void fill_checkerboard(Buffer2D& buffer, u32 opaque_color) {
     for (i32 y = 0; y < buffer.height; y++)
         for (i32 x = 0; x < buffer.width; x++)
-            buffer.set_pixel(x, y, ((x + y) % 2 == 0) ? opaque_color : 0);
+            buffer.set(x, y, ((x + y) % 2 == 0) ? opaque_color : 0);
 }
 
-static auto fb_to_string(Framebuffer* buffer, MemoryArena* arena) -> String8 {
+static auto fb_to_string(Buffer2D* buffer, MemoryArena* arena) -> String8 {
     String8 result = String8::create_empty(buffer->height * buffer->width, arena);
     char* data = result.data;
     for (i32 y = 0; y < buffer->height; y++) {
@@ -166,7 +166,7 @@ static auto print_strings(CString8 a, CString8 b, i32 width) -> void {
 TEST_CASE_FIXTURE(RendererArenaFixture, "render_filled_triangle") {
     i32 width = 3;
     i32 height = 2;
-    Framebuffer fb = create_frame_buffer(arena, width, height);
+    Buffer2D fb = create_frame_buffer(arena, width, height);
     Rectangle2i clip = {
         .min_x = 0,
         .max_x = width,
@@ -193,7 +193,7 @@ TEST_CASE_FIXTURE(RendererArenaFixture, "render_filled_triangle") {
 TEST_CASE_FIXTURE(RendererArenaFixture, "render_filled_triangle2") {
     i32 width = 6;
     i32 height = 2;
-    Framebuffer fb = create_frame_buffer(arena, width, height);
+    Buffer2D fb = create_frame_buffer(arena, width, height);
     Rectangle2i clip = {
         .min_x = 0,
         .max_x = width,
@@ -220,7 +220,7 @@ TEST_CASE_FIXTURE(RendererArenaFixture, "render_filled_triangle2") {
 TEST_CASE_FIXTURE(RendererArenaFixture, "render_filled_triangle3") {
     i32 width = 6;
     i32 height = 6;
-    Framebuffer fb = create_frame_buffer(arena, width, height);
+    Buffer2D fb = create_frame_buffer(arena, width, height);
     Rectangle2i clip = {
         .min_x = 0,
         .max_x = width,

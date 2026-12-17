@@ -201,21 +201,18 @@ struct Tile {
     bool is_initialized;
 };
 
-struct Framebuffer {
+struct Buffer2D {
     void* memory;
-    Array<f32> z_buffer;
     i32 memory_size;
     i32 width;
     i32 height;
     i32 bytes_per_pixel;
     i32 pitch;
 
-    Array<Tile> tiles;
-
-    auto inline set_pixel(i32 x, i32 y, u32 color) -> void {
+    auto inline set(i32 x, i32 y, u32 color) -> void {
         Assert(x >= 0 && x < width);
         Assert(y >= 0 && y < height);
-        Assert(sizeof(color) == sizeof(u32));
+        Assert(bytes_per_pixel == 4);
         u32* dest = (u32*)((u8*)memory + (y * pitch) + (x * bytes_per_pixel));
         *dest = color;
     }
@@ -223,8 +220,33 @@ struct Framebuffer {
     auto inline get_pixel(i32 x, i32 y) -> u32* {
         Assert(x >= 0 && x < width);
         Assert(y >= 0 && y < height);
+        Assert(bytes_per_pixel == 4);
         return (u32*)((u8*)memory + (y * pitch) + (x * bytes_per_pixel));
     }
+
+    auto inline set_f32(i32 x, i32 y, f32 pixel) -> void {
+        Assert(x >= 0 && x < width);
+        Assert(y >= 0 && y < height);
+        Assert(bytes_per_pixel == 4);
+        f32* dest = (f32*)((u8*)memory + (y * pitch) + (x * bytes_per_pixel));
+        *dest = pixel;
+    }
+
+    auto inline get_pixel_f32(i32 x, i32 y) -> f32* {
+        Assert(x >= 0 && x < width);
+        Assert(y >= 0 && y < height);
+        Assert(bytes_per_pixel == 4);
+        return (f32*)((u8*)memory + (y * pitch) + (x * bytes_per_pixel));
+    }
+};
+
+struct FrameBuffer {
+    i32 width;
+    i32 height;
+    Buffer2D color;
+    Buffer2D z;
+    Buffer2D shadow;
+    Array<Tile> tiles;
 };
 
 auto inline generate_tiles(i32 width, i32 height, i32 tile_dim_x, i32 tile_dim_y, MemoryArena* arena) -> Array<Tile> {
@@ -249,7 +271,7 @@ auto inline generate_tiles(i32 width, i32 height, i32 tile_dim_x, i32 tile_dim_y
     return result;
 }
 
-auto inline set_pixel(Framebuffer* buffer, i32 x, i32 y, u32 color) -> void {
+auto inline set_pixel(Buffer2D* buffer, i32 x, i32 y, u32 color) -> void {
     Assert(x >= 0 && x < buffer->width);
     Assert(y >= 0 && y < buffer->height);
     Assert(sizeof(color) == sizeof(u32));
@@ -257,7 +279,7 @@ auto inline set_pixel(Framebuffer* buffer, i32 x, i32 y, u32 color) -> void {
     *dest = color;
 }
 
-auto inline get_pixel(Framebuffer* buffer, i32 x, i32 y) -> u32* {
+auto inline get_pixel(Buffer2D* buffer, i32 x, i32 y) -> u32* {
     Assert(x >= 0 && x < buffer->width);
     Assert(y >= 0 && y < buffer->height);
     return (u32*)((u8*)buffer->memory + (y * buffer->pitch) + (x * buffer->bytes_per_pixel));
@@ -266,14 +288,14 @@ auto inline get_pixel(Framebuffer* buffer, i32 x, i32 y) -> u32* {
 #define GET_PIXEL(buffer_ptr, x, y) \
     ((u32*)((u8*)(buffer_ptr)->memory + ((y) * (buffer_ptr)->pitch) + ((x) * (buffer_ptr)->bytes_per_pixel)))
 
-inline void apply_frame_buffer_no_init(Framebuffer* src_buffer, Tile* tile, Framebuffer* dest_buffer, ivec2 scale) {
+inline void apply_frame_buffer_no_init(Buffer2D* src_buffer, Tile* tile, Buffer2D* dest_buffer, ivec2 scale) {
     crash_and_burn("apply_frame_buffer has not been initialized. Call initialize_renderer_lib() first.");
 }
-typedef void (*apply_frame_buffer_fn)(Framebuffer* src_buffer, Tile* tile, Framebuffer* dest_buffer, ivec2 scale);
+typedef void (*apply_frame_buffer_fn)(Buffer2D* src_buffer, Tile* tile, Buffer2D* dest_buffer, ivec2 scale);
 global_variable apply_frame_buffer_fn apply_frame_buffer = apply_frame_buffer_no_init;
 
-void apply_frame_buffer_scalar(Framebuffer* src_buffer, Tile* tile, Framebuffer* dest_buffer, ivec2 scale);
-void apply_frame_buffer_AVX512(Framebuffer* src_buffer, Tile* tile, Framebuffer* dest_buffer, ivec2 scale);
+void apply_frame_buffer_scalar(Buffer2D* src_buffer, Tile* tile, Buffer2D* dest_buffer, ivec2 scale);
+void apply_frame_buffer_AVX512(Buffer2D* src_buffer, Tile* tile, Buffer2D* dest_buffer, ivec2 scale);
 auto initialize_renderer_lib() -> void;
 
 // INTERNAL END
@@ -341,7 +363,8 @@ typedef RENDERER_DELETE_CONTEXT(renderer_delete_context_fn);
 #define RENDERER_CREATE_FRAMEBUFFER(name) FrameBufferHandle name(i32 width, i32 height)
 typedef RENDERER_CREATE_FRAMEBUFFER(renderer_create_framebuffer_fn);
 
-#define RENDERER_APPLY_FRAMEBUFFER(name) void name(ThreadContext* thread_context, FrameBufferHandle handle, ivec2 scale)
+#define RENDERER_APPLY_FRAMEBUFFER(name) \
+    void name(ThreadContext* thread_context, FrameBufferHandle handle, ivec2 scale, bool is_shadow)
 typedef RENDERER_APPLY_FRAMEBUFFER(renderer_apply_framebuffer_fn);
 
 #define RENDERER_GET_COLOR(name) Color name(FrameBufferHandle handle, i32 offset_x, i32 offset_y)
