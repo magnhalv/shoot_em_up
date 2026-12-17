@@ -503,11 +503,6 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     .emission = WHITE //
                 };
                 *group.lights.push() = PointLight(WHITE, P, 1.0f);
-
-                // TODO: Move to group
-                mesh_el->world_to_view = camera_get_view(state->camera);
-                mesh_el->view_to_clip = perspective(60.0f, aspect_ratio, 0.1, 1000.0);
-                mesh_el->camera_position = vec4(state->camera.m_position, 1.0f);
             }
 
             if (bitmap && teapot_mesh) {
@@ -541,10 +536,6 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     .emission = {} //
                 };
 
-                mesh_el->world_to_view = camera_get_view(state->camera);
-                mesh_el->view_to_clip = perspective(60.0f, aspect_ratio, 0.1, 1000.0);
-                mesh_el->camera_position = vec4(state->camera.m_position, 1.0f);
-
                 auto* plane_mesh = PushRenderElement(&group, RenderEntryTriMesh, 0);
                 generate_plane_mesh(&plane_mesh->model, g_transient);
 
@@ -560,14 +551,13 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 plane_mesh->model.uv[1] = vec2(0.0f, 5.0f);
                 plane_mesh->model.uv[2] = vec2(5.0f, 5.0f);
                 plane_mesh->model.uv[3] = vec2(5.0f, 0.0f);
-
-                plane_mesh->world_to_view = camera_get_view(state->camera);
-                plane_mesh->view_to_clip = perspective(60.0f, aspect_ratio, 0.1, 1000.0);
-                plane_mesh->camera_position = vec4(state->camera.m_position, 1.0f);
             }
         }
 
         {
+            group.world_to_view = camera_get_view(state->camera);
+            group.view_to_clip = perspective(60.0f, aspect_ratio, 0.1, 1000.0);
+            group.camera_position = vec4(state->camera.m_position, 1.0f);
             renderer->render(thread_context, false, &group, state->handle_3D);
         }
     }

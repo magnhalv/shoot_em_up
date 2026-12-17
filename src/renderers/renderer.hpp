@@ -169,9 +169,6 @@ struct MeshInstance {
 };
 
 struct RenderEntryTriMesh {
-    vec4 camera_position;
-    mat4 world_to_view;
-    mat4 view_to_clip;
     TriMesh model;
     Array<MeshInstance> instances;
 };
@@ -187,6 +184,9 @@ struct RenderGroup {
     List<i32> sort_keys;
 
     StackList<Light, 5> lights;
+    vec4 camera_position;
+    mat4 world_to_view;
+    mat4 view_to_clip;
 
     u64 max_push_buffer_size;
     u64 push_buffer_size;

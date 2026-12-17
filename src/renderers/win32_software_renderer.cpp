@@ -836,9 +836,6 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             TIMED_BLOCK("render_entry_triangle");
             auto entry = (RenderEntryTriangle*)data;
             TriangleAttribute attr = {};
-            attr.light_intensity[0] = 1.0f;
-            attr.light_intensity[1] = 1.0f;
-            attr.light_intensity[2] = 1.0f;
 
             Texture* texture = get_texture(entry->texture_id);
             attr.texture = texture;
@@ -858,9 +855,6 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             TIMED_BLOCK("render_entry_filled_triangle");
             auto entry = (RenderEntryFilledTriangle*)data;
             TriangleAttribute attr = {};
-            attr.light_intensity[0] = 1.0f;
-            attr.light_intensity[1] = 1.0f;
-            attr.light_intensity[2] = 1.0f;
             rasterize_triangle(                     //
                 entry->P0, entry->P1, entry->P2,    //
                 entry->color, attr,                 //
@@ -884,9 +878,9 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                 entry->instances, //
                 state.textures.to_array(),
                 group->lights.to_array(), //
-                entry->world_to_view,     //
-                entry->view_to_clip,      //
-                entry->camera_position,   //
+                group->world_to_view,     //
+                group->view_to_clip,      //
+                group->camera_position,   //
                 false, tile->rect, *framebuffer);
             base_address += sizeof(*entry);
         } break;
@@ -898,9 +892,9 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                 entry->instances,          //
                 state.textures.to_array(), //
                 group->lights.to_array(),  //
-                entry->world_to_view,      //
-                entry->view_to_clip,       //
-                entry->camera_position,    //
+                group->world_to_view,      //
+                group->view_to_clip,       //
+                group->camera_position,    //
                 true, tile->rect, *framebuffer);
             base_address += sizeof(*entry);
         } break;
