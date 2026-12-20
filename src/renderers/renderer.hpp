@@ -330,14 +330,14 @@ auto inline get_pixel(Buffer2D* buffer, i32 x, i32 y) -> u32* {
 #define GET_PIXEL(buffer_ptr, x, y) \
     ((u32*)((u8*)(buffer_ptr)->memory + ((y) * (buffer_ptr)->pitch) + ((x) * (buffer_ptr)->bytes_per_pixel)))
 
-inline void apply_frame_buffer_no_init(Buffer2D* src, Buffer2D* dest) {
+inline void apply_frame_buffer_no_init(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect) {
     crash_and_burn("apply_frame_buffer has not been initialized. Call initialize_renderer_lib() first.");
 }
-typedef void (*apply_frame_buffer_fn)(Buffer2D* src, Buffer2D* dest);
+typedef void (*apply_frame_buffer_fn)(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect);
 global_variable apply_frame_buffer_fn apply_frame_buffer = apply_frame_buffer_no_init;
 
-void apply_frame_buffer_scalar(Buffer2D* src, Buffer2D* dest);
-void apply_frame_buffer_AVX512(Buffer2D* src, Buffer2D* dest);
+void apply_frame_buffer_scalar(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect);
+void apply_frame_buffer_AVX512(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect);
 auto initialize_renderer_lib() -> void;
 
 // INTERNAL END

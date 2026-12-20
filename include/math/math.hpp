@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <platform/assert.hpp>
 #include <platform/types.hpp>
 
@@ -41,6 +42,10 @@ inline auto max(i32 a, i32 b) -> i32 {
 
 inline auto f32_abs(f32 val) -> f32 {
     return val < 0.0f ? -val : val;
+}
+
+inline auto ceil(f32 val) -> i32 {
+    return (i32)ceilf(val);
 }
 
 }; // namespace hm

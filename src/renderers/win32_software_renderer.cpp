@@ -106,7 +106,6 @@ inline auto srgb_to_linear1_2(vec4 color) -> color_v8 {
     result.g = _mm256_set1_ps(g);
     result.b = _mm256_set1_ps(b);
     result.a = _mm256_set1_ps(a);
-
     return result;
 }
 
@@ -1017,13 +1016,14 @@ struct ApplyFramebufferJob {
     i32 id;
     Buffer2D* src;
     Buffer2D* dest;
+    Rectangle2i dest_rect;
 };
 static PLATFORM_WORK_QUEUE_CALLBACK(execute_apply_frame_buffer_job) {
     TIMED_BLOCK("execute_apply_frame_buffer_job");
     auto job = (ApplyFramebufferJob*)data;
     Assert(job);
 
-    apply_frame_buffer(job->src, job->dest);
+    apply_frame_buffer(job->src, job->dest, job->dest_rect);
     MemoryBarrier(); // TODO: remove?
 }
 
@@ -1040,18 +1040,45 @@ inline auto buffer2d_slice(Buffer2D buffer, ivec2 offset, ivec2 dims) -> Buffer2
     return result;
 }
 
+inline auto buffer2d_split_in_rects(Buffer2D buffer, i32 x_count, i32 y_count, MemoryArena* arena) -> Array<Rectangle2i> {
+    i32 rect_dim_x = hm::ceil((f32)buffer.width / x_count);
+    i32 rect_dim_y = hm::ceil((f32)buffer.height / y_count);
+
+    i32 rect_count = x_count * y_count;
+    auto result = List<Rectangle2i>::create(rect_count, arena);
+    for (i32 y = 0; y < y_count; y++) {
+        i32 y_start = y * rect_dim_y;
+        i32 y_end = hm::min(y_start + rect_dim_y, buffer.height);
+        for (i32 x = 0; x < x_count; x++) {
+            i32 x_start = x * rect_dim_x;
+            i32 x_end = hm::min(x_start + rect_dim_x, buffer.width);
+            Rectangle2i r = {
+                .min_x = x_start,
+                .max_x = x_end,
+                .min_y = y_start,
+                .max_y = y_end,
+            };
+            result.push(r);
+        }
+    }
+    return result.to_array();
+}
+
 extern "C" __declspec(dllexport) RENDERER_APPLY_FRAMEBUFFER(win32_renderer_apply_framebuffer) {
     FrameBuffer* sample_buffer = &state.frame_buffers[handle.v];
     Buffer2D* dest_buffer = &state.platform_render_info.offscreen_buffer;
 
     Buffer2D dest_slice = buffer2d_slice(*dest_buffer, offset, dims);
 
-    Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(sample_buffer->tiles.count(), &state.transient);
-    for (u32 i = 0; i < 1; i++) {
+    Array<Rectangle2i> rects = buffer2d_split_in_rects(dest_slice, 8, 8, &state.transient);
+
+    Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(rects.count(), &state.transient);
+    for (u32 i = 0; i < jobs.count(); i++) {
         ApplyFramebufferJob* job = &jobs[i];
         job->id = i;
         job->src = &sample_buffer->color;
         job->dest = &dest_slice;
+        job->dest_rect = rects[i];
         Platform->add_work_queue_entry(thread_context->queue, execute_apply_frame_buffer_job, job);
     }
 
