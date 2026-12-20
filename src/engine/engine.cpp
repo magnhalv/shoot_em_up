@@ -995,13 +995,14 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
         TIMED_BLOCK("frame_buffers_apply");
         // u32 width = (u32)(sinf((f32)app_input->t) * ((f32)client_width / 2));
         // u32 height = (u32)(sinf((f32)app_input->t) * ((f32)client_height / 2));
-        renderer->apply_framebuffer(thread_context, state->handle_background, { 1, 1 }, false);
-        renderer->apply_framebuffer(thread_context, state->handle_3D, { 1, 1 }, false);
-        renderer->apply_framebuffer(thread_context, state->handle_3D, { 1, 1 }, false);
-        renderer->apply_framebuffer(thread_context, state->handle_UI, { 1, 1 }, false);
-        // vec2 pos = vec2(50.f, 50.f);
-        // vec2 dims = ivec2(512, 512);
-        // renderer->apply_framebuffer_v2(thread_context, state->handle_3D, pos, dims)
+        ivec2 window_dims = ivec2(client_width, client_height);
+        ivec2 bottom_left = ivec2(0, 0);
+        renderer->apply_framebuffer(thread_context, state->handle_background, bottom_left, window_dims);
+        renderer->apply_framebuffer(thread_context, state->handle_3D, bottom_left, window_dims);
+        renderer->apply_framebuffer(thread_context, state->handle_UI, bottom_left, window_dims);
+        ivec2 offset = ivec2(50, 50);
+        ivec2 dims = ivec2(client_width / 4, client_height / 4);
+        renderer->apply_framebuffer(thread_context, state->handle_3D, offset, dims);
     }
 }
 

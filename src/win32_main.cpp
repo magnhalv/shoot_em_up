@@ -1174,6 +1174,23 @@ auto win32_create_window(HINSTANCE hInstance, PSTR szCmdLine) -> HWND {
     return window;
 }
 
+static void win32_bring_to_front(HWND window) {
+    HWND foreground = GetForegroundWindow();
+    DWORD foreground_thread = GetWindowThreadProcessId(foreground, nullptr);
+    DWORD this_thread = GetCurrentThreadId();
+
+    if (foreground_thread != this_thread) {
+        AttachThreadInput(foreground_thread, this_thread, TRUE);
+    }
+
+    BringWindowToTop(window);
+    SetForegroundWindow(window);
+
+    if (foreground_thread != this_thread) {
+        AttachThreadInput(foreground_thread, this_thread, FALSE);
+    }
+}
+
 #include <errhandlingapi.h>
 
 #if _DEBUG
@@ -1342,6 +1359,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine,
     printf("Startup before loop: %f seconds.\n", main_to_loop_duration);
 
     ShowWindow(window, SW_SHOW);
+    win32_bring_to_front(window);
     UpdateWindow(window);
 
     bool is_slow_mode = false;
@@ -1396,6 +1414,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine,
                 DestroyWindow(window);
                 window = win32_create_window(hInstance, szCmdLine);
                 ShowWindow(window, SW_SHOW);
+                win32_bring_to_front(window);
                 UpdateWindow(window);
 
                 render_context.window = window;

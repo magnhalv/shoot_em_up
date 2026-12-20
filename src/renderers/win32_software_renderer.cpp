@@ -1015,30 +1015,43 @@ extern "C" __declspec(dllexport) RENDERER_CREATE_FRAMEBUFFER(win32_renderer_crea
 
 struct ApplyFramebufferJob {
     i32 id;
-    Buffer2D* buffer;
-    Tile* tile;
-    ivec2 scale;
+    Buffer2D* src;
+    Buffer2D* dest;
 };
 static PLATFORM_WORK_QUEUE_CALLBACK(execute_apply_frame_buffer_job) {
     TIMED_BLOCK("execute_apply_frame_buffer_job");
     auto job = (ApplyFramebufferJob*)data;
     Assert(job);
 
-    apply_frame_buffer(job->buffer, job->tile, &state.platform_render_info.offscreen_buffer, job->scale);
+    apply_frame_buffer(job->src, job->dest);
     MemoryBarrier(); // TODO: remove?
 }
 
-extern "C" __declspec(dllexport) RENDERER_APPLY_FRAMEBUFFER(win32_renderer_apply_framebuffer) {
-    FrameBuffer* fb = &state.frame_buffers[handle.v];
+inline auto buffer2d_slice(Buffer2D buffer, ivec2 offset, ivec2 dims) -> Buffer2D {
+    Buffer2D result = {
+        .width = dims.x,
+        .height = dims.y,
+        .pitch = buffer.pitch,
+        .bytes_per_pixel = buffer.bytes_per_pixel,
 
-    Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(fb->tiles.count(), &state.transient);
-    for (u32 i = 0; i < fb->tiles.count(); i++) {
+        .memory = buffer.get_mem(offset.x, offset.y),
+        .memory_size = dims.x * dims.y * buffer.bytes_per_pixel,
+    };
+    return result;
+}
+
+extern "C" __declspec(dllexport) RENDERER_APPLY_FRAMEBUFFER(win32_renderer_apply_framebuffer) {
+    FrameBuffer* sample_buffer = &state.frame_buffers[handle.v];
+    Buffer2D* dest_buffer = &state.platform_render_info.offscreen_buffer;
+
+    Buffer2D dest_slice = buffer2d_slice(*dest_buffer, offset, dims);
+
+    Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(sample_buffer->tiles.count(), &state.transient);
+    for (u32 i = 0; i < 1; i++) {
         ApplyFramebufferJob* job = &jobs[i];
         job->id = i;
-        job->buffer = &fb->color;
-        job->tile = &fb->tiles[i];
-
-        job->scale = scale;
+        job->src = &sample_buffer->color;
+        job->dest = &dest_slice;
         Platform->add_work_queue_entry(thread_context->queue, execute_apply_frame_buffer_job, job);
     }
 
