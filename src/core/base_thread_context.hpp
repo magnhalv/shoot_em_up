@@ -6,15 +6,38 @@
 #include <core/memory_arena.hpp>
 #include <core/stack_array.hpp>
 
+const i32 TempArenaCount = 2;
+
 struct PlatformWorkQueue;
 struct ThreadContext {
     i32 thread_id;
     i32 thread_idx;
-    StackArray<MemoryArena*, 2> arenas;
+    StackArray<MemoryArena*, TempArenaCount> arenas;
     PlatformWorkQueue* queue;
 };
 
 inline global_variable thread_local ThreadContext* thread_tcxt = nullptr;
+
+struct ThreadCheckpoint {
+    StackArray<i32, TempArenaCount> arena_temp_count;
+    StackArray<Size, TempArenaCount> arena_size;
+};
+
+auto inline tctx_checkpoint(ThreadContext* tctx) -> ThreadCheckpoint {
+    ThreadCheckpoint result = {};
+    for (i32 i = 0; i < TempArenaCount; i++) {
+        result.arena_temp_count[i] = tctx->arenas[i]->temp_count;
+        result.arena_size[i] = tctx->arenas[i]->size;
+    }
+    return result;
+}
+
+auto inline tctx_check_integrity(ThreadContext* tctx, ThreadCheckpoint* cp) -> void {
+    for (i32 i = 0; i < TempArenaCount; i++) {
+        Assert(tctx->arenas[i]->temp_count == cp->arena_temp_count[i]);
+        Assert(tctx->arenas[i]->size == cp->arena_size[i]);
+    }
+}
 
 inline auto set_tctx_selected(ThreadContext* context) -> void {
     thread_tcxt = context;

@@ -754,14 +754,14 @@ extern "C" __declspec(dllexport) RENDERER_ADD_TEXTURE(win32_renderer_add_texture
 
     Assert(bytes_per_pixel == 4);
     Texture* texture = &state.textures[texture_id];
-    MemoryArena* transient = tctx_get_scratch(nullptr, 0);
     if (texture->mip_levels.count() == 0) {
-        Bitmap temp = Bitmap::create(width, height, transient);
+        Temp temp = scratch_begin();
+        Bitmap temp_bitmap = Bitmap::create(width, height, temp.arena);
 
         // Windows want ARGB
         u32* source = (u32*)data;
-        u32* dest = (u32*)temp.data;
-        for (auto i = 0; i < temp.count; i++) {
+        u32* dest = (u32*)temp_bitmap.data;
+        for (auto i = 0; i < temp_bitmap.count; i++) {
             u8 red = (*source >> 0) & 0xFF;
             u8 green = (*source >> 8) & 0xFF;
             u8 blue = (*source >> 16) & 0xFF;
@@ -770,8 +770,9 @@ extern "C" __declspec(dllexport) RENDERER_ADD_TEXTURE(win32_renderer_add_texture
             source++;
         }
 
-        *texture = generate_mip_map_texture((u32*)temp.data, temp.width, temp.height, &state.permanent);
+        *texture = generate_mip_map_texture((u32*)temp_bitmap.data, temp_bitmap.width, temp_bitmap.height, &state.permanent);
         log_info("Texture added");
+        scratch_end(temp);
         return true;
     }
     else {
@@ -784,7 +785,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
     Tile* tile,                                              //
     FrameBuffer* framebuffer) -> void {
 
-    MemoryArena* transient = tctx_get_scratch(nullptr, 0);
+    Temp temp = scratch_begin();
     for (i32 i = 0; i < group->sort_keys.count(); i++) {
         u64 base_address = group->sort_entries_offset[command_render_order[i]];
         RenderGroupEntryHeader* header = (RenderGroupEntryHeader*)(group->push_buffer + base_address);
@@ -807,7 +808,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
         case RenderCommands_RenderEntryLine: {
             TIMED_BLOCK("render_entry_line");
             RenderEntryLine* entry = (RenderEntryLine*)data;
-            render_line_gambetta(entry->start, entry->end, entry->color, tile->rect, *framebuffer, transient);
+            render_line_gambetta(entry->start, entry->end, entry->color, tile->rect, *framebuffer, temp.arena);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryCircle: {
@@ -833,11 +834,11 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             attr.uv[1] = entry->uv[1];
             attr.uv[2] = entry->uv[2];
 
-            rasterize_triangle(                     //
-                entry->P0, entry->P1, entry->P2,    //
-                entry->color, attr,                 //
-                {}, {},                             //
-                tile->rect, *framebuffer, transient //
+            rasterize_triangle(                      //
+                entry->P0, entry->P1, entry->P2,     //
+                entry->color, attr,                  //
+                {}, {},                              //
+                tile->rect, *framebuffer, temp.arena //
             );
             base_address += sizeof(*entry);
         } break;
@@ -845,11 +846,11 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             TIMED_BLOCK("render_entry_filled_triangle");
             auto entry = (RenderEntryFilledTriangle*)data;
             TriangleAttribute attr = {};
-            rasterize_triangle(                     //
-                entry->P0, entry->P1, entry->P2,    //
-                entry->color, attr,                 //
-                {}, {},                             //
-                tile->rect, *framebuffer, transient //
+            rasterize_triangle(                      //
+                entry->P0, entry->P1, entry->P2,     //
+                entry->color, attr,                  //
+                {}, {},                              //
+                tile->rect, *framebuffer, temp.arena //
             );
             base_address += sizeof(*entry);
         } break;
@@ -857,7 +858,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             TIMED_BLOCK("render_entry_shaded_triangle");
             auto entry = (RenderEntryShadedTriangle*)data;
             rasterize_shaded_triangle_gambetta(entry->P0, entry->P1, entry->P2, entry->h0, entry->h1, entry->h2,
-                entry->color, tile->rect, framebuffer->color, transient);
+                entry->color, tile->rect, framebuffer->color, temp.arena);
             base_address += sizeof(*entry);
         } break;
         case RenderCommands_RenderEntryTriMesh: {
@@ -913,6 +914,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
         default: InvalidCodePath;
         }
     }
+    scratch_end(temp);
 }
 
 struct RenderTileJob {
@@ -937,11 +939,11 @@ static PLATFORM_WORK_QUEUE_CALLBACK(execute_render_tile_job) {
 
 extern "C" __declspec(dllexport) RENDERER_RENDER(win32_renderer_render) {
     set_tctx_selected(thread_context);
-
+    Temp temp = scratch_begin();
     FrameBuffer* buffer = &state.frame_buffers[handle.v];
-    i32* command_render_order = merge_sort_indices(group->sort_keys.data(), group->sort_keys.count(), &state.transient);
+    i32* command_render_order = merge_sort_indices(group->sort_keys.data(), group->sort_keys.count(), temp.arena);
     // if (is_multithreaded) {
-    Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), &state.transient);
+    Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), temp.arena);
 
     for (u32 i = 0; i < buffer->tiles.count(); i++) {
         RenderTileJob* job = &render_tile_jobs[i];
@@ -959,6 +961,8 @@ extern "C" __declspec(dllexport) RENDERER_RENDER(win32_renderer_render) {
     for (u32 i = 0; i < buffer->tiles.count(); i++) {
         buffer->tiles[i].is_dirty = true;
     }
+
+    scratch_end(temp);
 }
 
 extern "C" __declspec(dllexport) RENDERER_BEGIN_FRAME(win32_renderer_begin_frame) {

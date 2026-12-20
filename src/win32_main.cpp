@@ -1,4 +1,6 @@
 // Windows
+#include "core/base_thread_context.hpp"
+#include "core/memory_arena.hpp"
 #include "core/util.hpp"
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -1009,10 +1011,11 @@ bool win32_do_next_work_entry(ThreadContext* context) {
 
         if (index == original_next_entry_to_read) {
             platform_work_queue_entry entry = queue->entries[index];
-            // TODO: Fix arena
-            context->arenas[0]->clear();
-            context->arenas[1]->clear();
+
+            ThreadCheckpoint cp = tctx_checkpoint(context);
             entry.Callback(context, entry.Data);
+            tctx_check_integrity(context, &cp);
+
             InterlockedIncrement((LONG volatile*)&queue->completion_count);
         }
     }
@@ -1374,7 +1377,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PSTR szCmdLine,
     platform.work_queue = &work_queue;
     win32_make_queue(&platform, thread_contexts.to_array(), thread_memory_blocks.to_array());
 
+    ThreadCheckpoint main_cp = tctx_checkpoint(main_thread);
     while (global_is_running) {
+        tctx_check_integrity(main_thread, &main_cp);
 
         engine_input.performance_counter_frequency = win32_get_performance_counter_frequency();
 
