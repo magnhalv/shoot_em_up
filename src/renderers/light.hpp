@@ -13,7 +13,8 @@ struct Light {
     LightKind kind;
     // s_spec and s_diff
     vec4 color;
-    f32 I;
+    f32 d_min;
+    f32 d_max;
     union {
         struct {
             vec3 P;
@@ -28,29 +29,32 @@ struct Light {
     };
 };
 
-auto inline PointLight(vec4 color, vec3 P, f32 I) -> Light {
+auto inline PointLight(vec4 color, vec3 P, f32 d_max) -> Light {
     return Light{
         .kind = LightKind__Point, //
         .color = color,           //
-        .I = I,                   //
+        .d_min = 3.0f,            //
+        .d_max = d_max,           //
         .point = { .P = P }       //
     };
 }
 
-auto inline DirectionalLight(vec4 color, vec3 L, f32 I) -> Light {
+auto inline DirectionalLight(vec4 color, vec3 L, f32 d_max) -> Light {
     return Light{
         .kind = LightKind__Directional, //
         .color = color,                 //
-        .I = I,                         //
+        .d_min = 1.0f,                  //
+        .d_max = d_max,                 //
         .directional = { .L = L }       //
     };
 }
 
-auto inline AmbientLight(vec4 color, f32 I) -> Light {
+auto inline AmbientLight(vec4 color, f32 d_max) -> Light {
     return Light{
         .kind = LightKind__Ambient, //
         .color = color,             //
-        .I = I,                     //
+        .d_min = 1.0f,              //
+        .d_max = d_max,             //
         .ambient = {}               //
     };
 }

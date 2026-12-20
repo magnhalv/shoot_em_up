@@ -720,6 +720,26 @@ auto inline rasterize_triangle(                                    //
                             for (auto& light : lights) {
                                 vec4 s_diff = srgb_to_linear1(light.color);
                                 vec4 s_spec = srgb_to_linear1(light.color);
+                                f32 I = 0.0f;
+                                {
+                                    f32 d_min = light.d_min;
+                                    f32 d_max = light.d_max;
+                                    f32 d_min_sqr = d_min * d_min;
+                                    vec3 to_light = light.point.P - P_W;
+                                    f32 d_sqr = dot(to_light, to_light);
+                                    d_sqr = hm::max(d_sqr, d_min_sqr);
+                                    f32 d = len(light.point.P - P_W);
+                                    if (d < d_min) {
+                                        I = 1.0f;
+                                    }
+                                    else {
+                                        I = d_min_sqr / d_sqr;
+                                    }
+                                    // else if (d < light.d_max) {
+                                    //     I = (d_max - d) / (d_max - d_min);
+                                    // }
+                                }
+
                                 vec3 l = normalized(light.point.P - P_W);
                                 vec3 n = attr.N_world;
                                 vec4 c_spec = {};
@@ -742,7 +762,7 @@ auto inline rasterize_triangle(                                    //
                                     c_diff.y = s_diff.y * m_diff.y * contribution;
                                     c_diff.z = s_diff.z * m_diff.z * contribution;
                                 }
-                                c_out = c_out + c_spec + c_diff;
+                                c_out = c_out + (I * (c_spec + c_diff));
                             }
 
                             vec4 c_ambi = srgb_to_linear1(attr.material.ambient);
@@ -1096,31 +1116,6 @@ auto inline clip_triangles_against_z_planes(                               //
     );
 
     scratch_end(temp);
-}
-
-auto inline compute_lighting(vec3 point, vec3 normal, Array<Light> lights, mat4 W_to_M) {
-    f32 I = 0.0f;
-    vec3 L;
-    for (const Light& light : lights) {
-        if (light.kind == LightKind__Ambient) {
-            I += light.I;
-        }
-        else {
-            if (light.kind == LightKind__Directional) {
-
-                L = (vec4(light.directional.L, 0.0f) * W_to_M).xyz();
-            }
-            else {
-                L = (vec4(light.point.P, 1.0f) * W_to_M).xyz() - point;
-            }
-
-            f32 n_dot_l = dot(normal, L);
-            if (n_dot_l > 0) {
-                I += (light.I * (n_dot_l / (len(normal) * len(L))));
-            }
-        }
-    }
-    return I;
 }
 
 const Size MAX_VERTEX_COUNT = 5 * 2048;

@@ -502,7 +502,7 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     .ambient = {},    //
                     .emission = WHITE //
                 };
-                *group.lights.push() = PointLight(WHITE, P, 1.0f);
+                *group.lights.push() = PointLight(WHITE, P, 10.0f);
             }
 
             if (bitmap && teapot_mesh) {

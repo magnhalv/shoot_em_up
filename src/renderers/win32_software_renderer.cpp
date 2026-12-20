@@ -785,136 +785,138 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
     Tile* tile,                                              //
     FrameBuffer* framebuffer) -> void {
 
-    Temp temp = scratch_begin();
-    for (i32 i = 0; i < group->sort_keys.count(); i++) {
-        u64 base_address = group->sort_entries_offset[command_render_order[i]];
-        RenderGroupEntryHeader* header = (RenderGroupEntryHeader*)(group->push_buffer + base_address);
-        base_address += sizeof(RenderGroupEntryHeader);
+    {
+        Temp temp = scratch_begin();
+        for (i32 i = 0; i < group->sort_keys.count(); i++) {
+            u64 base_address = group->sort_entries_offset[command_render_order[i]];
+            RenderGroupEntryHeader* header = (RenderGroupEntryHeader*)(group->push_buffer + base_address);
+            base_address += sizeof(RenderGroupEntryHeader);
 
-        void* data = (u8*)header + sizeof(*header);
-        switch (header->type) {
-        case RenderCommands_RenderEntryClear: {
-            TIMED_BLOCK("render_entry_clear");
-            RenderEntryClear* entry = (RenderEntryClear*)data;
-            clear(entry->color, tile, framebuffer);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryClearCheckPattern: {
-            TIMED_BLOCK("clear_check_pattern");
-            auto* entry = (RenderEntryClearCheckPattern*)data;
-            clear_check_pattern(*framebuffer, tile, entry->color1, entry->color2);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryLine: {
-            TIMED_BLOCK("render_entry_line");
-            RenderEntryLine* entry = (RenderEntryLine*)data;
-            render_line_gambetta(entry->start, entry->end, entry->color, tile->rect, *framebuffer, temp.arena);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryCircle: {
-            TIMED_BLOCK("render_entry_circle");
-            auto entry = (RenderEntryCircle*)data;
-            render_circle_bresenham(entry->P, entry->radius, entry->color, tile->rect, framebuffer->color);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryFilledCircle: {
-            TIMED_BLOCK("render_filled_circle");
-            auto entry = (RenderEntryFilledCircle*)data;
-            render_filled_circle_bresenham(entry->P, entry->radius, entry->color, tile->rect, framebuffer->color);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryTriangle: {
-            TIMED_BLOCK("render_entry_triangle");
-            auto entry = (RenderEntryTriangle*)data;
-            TriangleAttribute attr = {};
+            void* data = (u8*)header + sizeof(*header);
+            switch (header->type) {
+            case RenderCommands_RenderEntryClear: {
+                TIMED_BLOCK("render_entry_clear");
+                RenderEntryClear* entry = (RenderEntryClear*)data;
+                clear(entry->color, tile, framebuffer);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryClearCheckPattern: {
+                TIMED_BLOCK("clear_check_pattern");
+                auto* entry = (RenderEntryClearCheckPattern*)data;
+                clear_check_pattern(*framebuffer, tile, entry->color1, entry->color2);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryLine: {
+                TIMED_BLOCK("render_entry_line");
+                RenderEntryLine* entry = (RenderEntryLine*)data;
+                render_line_gambetta(entry->start, entry->end, entry->color, tile->rect, *framebuffer, temp.arena);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryCircle: {
+                TIMED_BLOCK("render_entry_circle");
+                auto entry = (RenderEntryCircle*)data;
+                render_circle_bresenham(entry->P, entry->radius, entry->color, tile->rect, framebuffer->color);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryFilledCircle: {
+                TIMED_BLOCK("render_filled_circle");
+                auto entry = (RenderEntryFilledCircle*)data;
+                render_filled_circle_bresenham(entry->P, entry->radius, entry->color, tile->rect, framebuffer->color);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryTriangle: {
+                TIMED_BLOCK("render_entry_triangle");
+                auto entry = (RenderEntryTriangle*)data;
+                TriangleAttribute attr = {};
 
-            Texture* texture = get_texture(entry->texture_id);
-            attr.texture = texture;
-            attr.uv[0] = entry->uv[0];
-            attr.uv[1] = entry->uv[1];
-            attr.uv[2] = entry->uv[2];
+                Texture* texture = get_texture(entry->texture_id);
+                attr.texture = texture;
+                attr.uv[0] = entry->uv[0];
+                attr.uv[1] = entry->uv[1];
+                attr.uv[2] = entry->uv[2];
 
-            rasterize_triangle(                      //
-                entry->P0, entry->P1, entry->P2,     //
-                entry->color, attr,                  //
-                {}, {},                              //
-                tile->rect, *framebuffer, temp.arena //
-            );
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryFilledTriangle: {
-            TIMED_BLOCK("render_entry_filled_triangle");
-            auto entry = (RenderEntryFilledTriangle*)data;
-            TriangleAttribute attr = {};
-            rasterize_triangle(                      //
-                entry->P0, entry->P1, entry->P2,     //
-                entry->color, attr,                  //
-                {}, {},                              //
-                tile->rect, *framebuffer, temp.arena //
-            );
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryShadedTriangle: {
-            TIMED_BLOCK("render_entry_shaded_triangle");
-            auto entry = (RenderEntryShadedTriangle*)data;
-            rasterize_shaded_triangle_gambetta(entry->P0, entry->P1, entry->P2, entry->h0, entry->h1, entry->h2,
-                entry->color, tile->rect, framebuffer->color, temp.arena);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryTriMesh: {
-            TIMED_BLOCK("render_entry_tri_mesh");
-            auto entry = (RenderEntryTriMesh*)data;
-            render_mesh_gambetta( //
-                &entry->model,    //
-                entry->instances, //
-                state.textures.to_array(),
-                group->lights.to_array(), //
-                group->world_to_view,     //
-                group->view_to_clip,      //
-                group->camera_position,   //
-                false, tile->rect, *framebuffer);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryTriMeshWireframe: {
-            TIMED_BLOCK("render_entry_wireframe");
-            auto entry = (RenderEntryTriMesh*)data;
-            render_mesh_gambetta(          //
-                &entry->model,             //
-                entry->instances,          //
-                state.textures.to_array(), //
-                group->lights.to_array(),  //
-                group->world_to_view,      //
-                group->view_to_clip,       //
-                group->camera_position,    //
-                true, tile->rect, *framebuffer);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryBitmap: {
-            TIMED_BLOCK("render_entry_bitmap");
-            auto* entry = (RenderEntryBitmap*)data;
-            draw_bitmap_avx2(                                               //
-                entry->quad,                                                //
-                entry->offset, entry->scale, entry->rotation, entry->color, //
-                entry->texture_id, entry->uv_min, entry->uv_max,            //
-                entry->border_thickness, entry->border_color,               //
-                tile, &framebuffer->color);
-            base_address += sizeof(*entry);
-        } break;
-        case RenderCommands_RenderEntryQuad: {
-            TIMED_BLOCK("render_entry_quad");
-            auto* entry = (RenderEntryQuad*)data;
-            draw_rectangle(                                   //
-                entry->quad,                                  //
-                entry->color,                                 //
-                entry->border_thickness, entry->border_color, //
-                tile, &framebuffer->color                     //
-            );
-            base_address += sizeof(*entry);
-        } break;
-        default: InvalidCodePath;
+                rasterize_triangle(                      //
+                    entry->P0, entry->P1, entry->P2,     //
+                    entry->color, attr,                  //
+                    {}, {},                              //
+                    tile->rect, *framebuffer, temp.arena //
+                );
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryFilledTriangle: {
+                TIMED_BLOCK("render_entry_filled_triangle");
+                auto entry = (RenderEntryFilledTriangle*)data;
+                TriangleAttribute attr = {};
+                rasterize_triangle(                      //
+                    entry->P0, entry->P1, entry->P2,     //
+                    entry->color, attr,                  //
+                    {}, {},                              //
+                    tile->rect, *framebuffer, temp.arena //
+                );
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryShadedTriangle: {
+                TIMED_BLOCK("render_entry_shaded_triangle");
+                auto entry = (RenderEntryShadedTriangle*)data;
+                rasterize_shaded_triangle_gambetta(entry->P0, entry->P1, entry->P2, entry->h0, entry->h1, entry->h2,
+                    entry->color, tile->rect, framebuffer->color, temp.arena);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryTriMesh: {
+                TIMED_BLOCK("render_entry_tri_mesh");
+                auto entry = (RenderEntryTriMesh*)data;
+                render_mesh_gambetta( //
+                    &entry->model,    //
+                    entry->instances, //
+                    state.textures.to_array(),
+                    group->lights.to_array(), //
+                    group->world_to_view,     //
+                    group->view_to_clip,      //
+                    group->camera_position,   //
+                    false, tile->rect, *framebuffer);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryTriMeshWireframe: {
+                TIMED_BLOCK("render_entry_wireframe");
+                auto entry = (RenderEntryTriMesh*)data;
+                render_mesh_gambetta(          //
+                    &entry->model,             //
+                    entry->instances,          //
+                    state.textures.to_array(), //
+                    group->lights.to_array(),  //
+                    group->world_to_view,      //
+                    group->view_to_clip,       //
+                    group->camera_position,    //
+                    true, tile->rect, *framebuffer);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryBitmap: {
+                TIMED_BLOCK("render_entry_bitmap");
+                auto* entry = (RenderEntryBitmap*)data;
+                draw_bitmap_avx2(                                               //
+                    entry->quad,                                                //
+                    entry->offset, entry->scale, entry->rotation, entry->color, //
+                    entry->texture_id, entry->uv_min, entry->uv_max,            //
+                    entry->border_thickness, entry->border_color,               //
+                    tile, &framebuffer->color);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryQuad: {
+                TIMED_BLOCK("render_entry_quad");
+                auto* entry = (RenderEntryQuad*)data;
+                draw_rectangle(                                   //
+                    entry->quad,                                  //
+                    entry->color,                                 //
+                    entry->border_thickness, entry->border_color, //
+                    tile, &framebuffer->color                     //
+                );
+                base_address += sizeof(*entry);
+            } break;
+            default: InvalidCodePath;
+            }
         }
+        scratch_end(temp);
     }
-    scratch_end(temp);
 }
 
 struct RenderTileJob {
@@ -942,7 +944,6 @@ extern "C" __declspec(dllexport) RENDERER_RENDER(win32_renderer_render) {
     Temp temp = scratch_begin();
     FrameBuffer* buffer = &state.frame_buffers[handle.v];
     i32* command_render_order = merge_sort_indices(group->sort_keys.data(), group->sort_keys.count(), temp.arena);
-    // if (is_multithreaded) {
     Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), temp.arena);
 
     for (u32 i = 0; i < buffer->tiles.count(); i++) {
