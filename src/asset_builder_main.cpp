@@ -448,7 +448,6 @@ auto load_obj_mesh(const char* path) -> ParsedMesh {
                     uv_indices[uv_index_idx++] = uvi;
                 }
                 else if (sscanf(line, "f %d//%d %d//%d %d//%d", &vi.x, &ni.x, &vi.y, &ni.y, &vi.z, &ni.z) == 6) {
-                    // TODO: load normals
                     vi.x--;
                     vi.y--;
                     vi.z--;

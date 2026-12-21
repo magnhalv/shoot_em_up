@@ -1214,7 +1214,7 @@ auto inline render_mesh_gambetta( //
                 attr.N_world[0] = normalized((vec4(N1, 0.0f) * M_to_W).xyz());
                 attr.N_world[1] = normalized((vec4(N2, 0.0f) * M_to_W).xyz());
                 attr.N_world[2] = normalized((vec4(N3, 0.0f) * M_to_W).xyz());
-                // TODO: Handle clipping
+
                 attr.P_world[0] = (P0 * M_to_W).xyz();
                 attr.P_world[1] = (P1 * M_to_W).xyz();
                 attr.P_world[2] = (P2 * M_to_W).xyz();
