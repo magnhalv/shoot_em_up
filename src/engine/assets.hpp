@@ -50,9 +50,11 @@ struct LoadedFont {
 struct LoadedMesh {
     Array<vec4> vertices;
     Array<vec2> uv;
+    Array<vec3> normals; // per vertex
+
     Array<ivec3> triangles;
     Array<ivec3> uv_indices;
-    Array<vec3> normals; // per triangle
+    Array<ivec3> normal_indices;
 
     void* data;
 };

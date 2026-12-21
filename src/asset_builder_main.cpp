@@ -153,9 +153,11 @@ struct Bitmap {
 struct ParsedMesh {
     i32 vertex_count;
     i32 uv_count;
-    i32 triangle_count;
-    i32 uv_index_count;
     i32 normal_count;
+
+    i32 triangle_count;
+    i32 uv_indices_count;
+    i32 normal_indices_count;
 
     i32 data_size;
     void* data;
@@ -315,45 +317,91 @@ auto load_obj_mesh(const char* path) -> ParsedMesh {
     i32 vertex_count = 0;
     i32 uv_count = 0;
     i32 triangle_count = 0;
-    while (!feof(file)) {
+    i32 normal_count = 0;
 
-        const i32 MAX_LINE_SIZE = 256;
-        char line[MAX_LINE_SIZE];
-        while (fgets(line, MAX_LINE_SIZE, file) != NULL) {
-            if (line[0] == 'v' && line[1] == ' ') {
+    char line[256];
+    while (fgets(line, sizeof(line), file)) {
+        char type[16];
+        // TODO: Use %n?
+        if (sscanf(line, "%4s", type) == 1) {
+            if (strcmp(type, "v") == 0) {
                 vertex_count++;
             }
-            if (line[0] == 'v' && line[1] == 't') {
+            else if (strcmp(type, "vt") == 0) {
                 uv_count++;
             }
-            if (line[0] == 'f' && line[1] == ' ') {
+            else if (strcmp(type, "f") == 0) {
                 triangle_count++;
+            }
+            else if (strcmp(type, "vn") == 0) {
+                normal_count++;
             }
         }
     }
 
-    u32 vertices_size = vertex_count * sizeof(vec4);
-    u32 uv_size = uv_count * sizeof(vec2);
-    u32 triangles_size = triangle_count * sizeof(ivec3);
-    u32 uv_indices_size = triangle_count * sizeof(ivec3);
-    u32 normals_size = triangle_count * sizeof(vec3);
+    bool generate_normals = normal_count == 0;
+    if (generate_normals) {
+        normal_count = triangle_count;
+    }
 
-    u32 data_size = vertices_size + uv_size + triangles_size + uv_indices_size + normals_size;
+    u32 data_size = 0;
+    u32 vertices_size = vertex_count * sizeof(vec4);
+    data_size += vertices_size;
+
+    u32 uv_size = uv_count * sizeof(vec2);
+    data_size += uv_size;
+
+    u32 normals_size = normal_count * sizeof(vec3);
+    data_size += normals_size;
+
+    u32 triangles_size = triangle_count * sizeof(ivec3);
+    data_size += triangles_size;
+
+    u32 uv_indices_size = triangle_count * sizeof(ivec3);
+    data_size += uv_indices_size;
+
+    u32 normals_indices_size = triangle_count * sizeof(ivec3);
+    data_size += normals_indices_size;
+
     u8* data = (u8*)malloc(data_size);
+
+    ParsedMesh result = {};
+    result.vertex_count = vertex_count;
+    result.uv_count = uv_count;
+    result.normal_count = normal_count;
+    result.triangle_count = triangle_count;
+    result.uv_indices_count = triangle_count;
+    result.normal_indices_count = triangle_count;
+    result.data_size = data_size;
+    result.data = data;
 
     i32 vertex_idx = 0;
     vec4* vertices = (vec4*)data;
-    i32 uv_idx = 0;
-    vec2* uvs = (vec2*)(data + vertices_size);
-    i32 triangle_idx = 0;
-    ivec3* triangles = (ivec3*)(data + vertices_size + uv_size);
-    i32 uv_index_idx = 0;
-    ivec3* uv_indices = (ivec3*)(data + vertices_size + uv_size + triangles_size);
+    data += vertices_size;
 
-    vec3* normals = (vec3*)(data + vertices_size + uv_size + triangles_size + uv_indices_size);
+    i32 uv_idx = 0;
+    vec2* uvs = (vec2*)data;
+    data += uv_size;
+
+    i32 normal_idx = 0;
+    vec3* normals = (vec3*)data;
+    data += normals_size;
+
+    i32 triangle_idx = 0;
+    ivec3* triangles = (ivec3*)data;
+    data += triangles_size;
+
+    i32 uv_index_idx = 0;
+    ivec3* uv_indices = (ivec3*)data;
+    data += uv_indices_size;
+
+    i32 normal_indices_idx = 0;
+    ivec3* normal_indices = (ivec3*)data;
+    data += normals_indices_size;
+
+    Assert(data == ((u8*)result.data + data_size));
 
     fseek(file, 0, SEEK_SET);
-    char line[256];
     while (fgets(line, sizeof(line), file)) {
         char type[16];
         // TODO: Use %n?
@@ -374,6 +422,15 @@ auto load_obj_mesh(const char* path) -> ParsedMesh {
                 }
                 else {
                     printf("Parse error on uv: %s\n", line);
+                }
+            }
+            if (strcmp(type, "vn") == 0) {
+                vec3 n = {};
+                if (sscanf(line, "vn %f %f %f", &n.x, &n.y, &n.z) == 3) {
+                    normals[normal_idx++] = n;
+                }
+                else {
+                    printf("Parse error on vertex: %s\n", line);
                 }
             }
             else if (strcmp(type, "f") == 0) {
@@ -399,7 +456,7 @@ auto load_obj_mesh(const char* path) -> ParsedMesh {
                     ni.y--;
                     ni.z--;
                     triangles[triangle_idx++] = vi;
-                    // uv_indices[uv_index_idx++] = uvi;
+                    normal_indices[normal_indices_idx++] = ni;
                 }
                 else {
                     printf("Parse error on faces: %s\n", line);
@@ -408,28 +465,23 @@ auto load_obj_mesh(const char* path) -> ParsedMesh {
         }
     }
 
-    for (i32 i = 0; i < triangle_count; i++) {
-        ivec3 t = triangles[i];
+    if (generate_normals) {
+        for (i32 i = 0; i < triangle_count; i++) {
+            ivec3 t = triangles[i];
 
-        vec3 a = vertices[t.x].xyz();
-        vec3 b = vertices[t.y].xyz();
-        vec3 c = vertices[t.z].xyz();
+            vec3 a = vertices[t.x].xyz();
+            vec3 b = vertices[t.y].xyz();
+            vec3 c = vertices[t.z].xyz();
 
-        vec3 ab = b - a;
-        vec3 bc = c - b;
+            vec3 ab = b - a;
+            vec3 bc = c - b;
 
-        vec3 normal = normalized(cross(ab, bc));
-        normals[i] = normal;
+            vec3 normal = normalized(cross(ab, bc));
+            normals[normal_idx++] = normal;
+            normal_indices[normal_indices_idx++] = ivec3(i);
+        }
     }
 
-    ParsedMesh result = {};
-    result.vertex_count = vertex_count;
-    result.uv_count = uv_count;
-    result.triangle_count = triangle_count;
-    result.uv_index_count = triangle_count;
-    result.normal_count = triangle_count;
-    result.data_size = data_size;
-    result.data = data;
     return result;
 }
 
@@ -615,11 +667,13 @@ static auto write_asset_file(GameAssetsWrite* assets, const char* file_name) -> 
                 ParsedMesh mesh = load_obj_mesh(source->mesh.file_name);
                 meta->mesh.vertex_count = mesh.vertex_count;
                 meta->mesh.uv_count = mesh.uv_count;
-                meta->mesh.triangle_count = mesh.triangle_count;
-                meta->mesh.uv_index_count = mesh.uv_index_count;
                 meta->mesh.normal_count = mesh.normal_count;
-                meta->mesh.data_size = mesh.data_size;
 
+                meta->mesh.triangle_count = mesh.triangle_count;
+                meta->mesh.uv_indices_count = mesh.uv_indices_count;
+                meta->mesh.normal_indices_count = mesh.normal_indices_count;
+
+                meta->mesh.data_size = mesh.data_size;
                 fwrite(mesh.data, 1, mesh.data_size, out);
             } break;
             case AssetType_Invalid:

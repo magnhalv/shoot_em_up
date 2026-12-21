@@ -139,6 +139,10 @@ bool operator!=(const vec3& l, const vec3& r) {
     return !(l == r);
 }
 
-void print_vec3(const vec3& v) {
+void vec3_print(const vec3& v) {
     printf("x: %f, y: %f, z: %f\n", v.x, v.y, v.z);
+}
+
+void ivec3_print(const ivec3& v) {
+    printf("x: %d, y: %d, z: %d\n", v.x, v.y, v.z);
 }

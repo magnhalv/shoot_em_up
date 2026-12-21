@@ -481,9 +481,11 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 auto* mesh_el = PushRenderElement(&group, RenderEntryTriMesh, 0);
                 mesh_el->model.vertices = cube_mesh->vertices;
                 mesh_el->model.uv = cube_mesh->uv;
-                mesh_el->model.triangles = cube_mesh->triangles;
-                mesh_el->model.uv_indicies = cube_mesh->uv_indices;
                 mesh_el->model.normals = cube_mesh->normals;
+
+                mesh_el->model.triangles = cube_mesh->triangles;
+                mesh_el->model.uv_indices = cube_mesh->uv_indices;
+                mesh_el->model.normal_indices = cube_mesh->normal_indices;
 
                 mesh_el->instances = Array<MeshInstance>::create(1, g_transient);
 
@@ -512,9 +514,10 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 auto* mesh_el = PushRenderElement(&group, RenderEntryTriMesh, 0);
                 mesh_el->model.vertices = teapot_mesh->vertices;
                 mesh_el->model.uv = teapot_mesh->uv;
-                mesh_el->model.triangles = teapot_mesh->triangles;
-                mesh_el->model.uv_indicies = teapot_mesh->uv_indices;
                 mesh_el->model.normals = teapot_mesh->normals;
+                mesh_el->model.triangles = teapot_mesh->triangles;
+                mesh_el->model.uv_indices = teapot_mesh->uv_indices;
+                mesh_el->model.normal_indices = teapot_mesh->normal_indices;
 
                 mesh_el->instances = Array<MeshInstance>::create(1, g_transient);
 

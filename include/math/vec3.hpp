@@ -46,6 +46,8 @@ struct ivec3 {
     };
     inline ivec3() : x(0), y(0), z(0) {
     }
+    inline ivec3(i32 v) : x(v), y(v), z(v) {
+    }
     inline ivec3(i32 _x, i32 _y, i32 _z) : x(_x), y(_y), z(_z) {
     }
     inline explicit ivec3(i32* fv) : x(fv[0]), y(fv[1]), z(fv[2]) {
@@ -83,7 +85,8 @@ vec3 nlerp(const vec3& s, const vec3& e, f32 t);
 bool operator==(const vec3& l, const vec3& r);
 bool operator!=(const vec3& l, const vec3& r);
 
-void print_vec3(const vec3& v);
+void vec3_print(const vec3& v);
+void ivec3_print(const ivec3& v);
 
 inline auto vec3_swap(vec3& a, vec3& b) -> void {
     vec3 temp = a;

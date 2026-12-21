@@ -103,9 +103,11 @@ struct FontMeta {
 struct MeshMeta {
     i32 vertex_count;
     i32 uv_count;
-    i32 triangle_count;
-    i32 uv_index_count;
     i32 normal_count;
+
+    i32 triangle_count;
+    i32 uv_indices_count;     // triangle_count
+    i32 normal_indices_count; // triangle_count
     i32 data_size;
 };
 

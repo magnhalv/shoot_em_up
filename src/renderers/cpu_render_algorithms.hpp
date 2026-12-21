@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cmath>
-#include <cstdio>
 #include <math/math.hpp>
 #include <platform/platform.hpp>
 #include <platform/types.hpp>
@@ -18,6 +17,7 @@
 #include <math/vec2.hpp>
 #include <math/vec4.hpp>
 
+#include "core/mesh.hpp"
 #include "renderer.hpp"
 
 const i32 PIXEL_SIZE = 4;
@@ -76,7 +76,7 @@ struct TriangleAttribute {
     Material material;
 
     StackArray<vec3, 3> P_world;
-    vec3 N_world;
+    StackArray<vec3, 3> N_world;
 };
 
 // TODO: Premultiplied alpha
@@ -741,13 +741,16 @@ auto inline rasterize_triangle(                                    //
                                 }
 
                                 vec3 l = normalized(light.point.P - P_W);
-                                vec3 n = attr.N_world;
+                                vec3 N1_W = attr.N_world[0];
+                                vec3 N2_W = attr.N_world[1];
+                                vec3 N3_W = attr.N_world[2];
+                                vec3 N_W = normalized(((N1_W * b1) + (N2_W * b2) + (N3_W * b3)) / one_over_w);
                                 vec4 c_spec = {};
                                 {
-                                    f32 n_dot_l = dot(n, l);
+                                    f32 n_dot_l = dot(N_W, l);
                                     if (n_dot_l > 0.0f) {
                                         vec3 v = normalized(camera_pos.xyz() - P_W);
-                                        vec3 r = normalized((2.0f * (dot(n, l)) * n) - l);
+                                        vec3 r = normalized((2.0f * (dot(N_W, l)) * N_W) - l);
                                         f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
                                         vec4 m_spec = attr.material.specular;
                                         c_spec.x = s_spec.x * m_spec.x * contribution;
@@ -757,7 +760,7 @@ auto inline rasterize_triangle(                                    //
                                 }
                                 vec4 c_diff = {};
                                 {
-                                    f32 contribution = hm::max(dot(n, l), 0.0f);
+                                    f32 contribution = hm::max(dot(N_W, l), 0.0f);
                                     c_diff.x = s_diff.x * m_diff.x * contribution;
                                     c_diff.y = s_diff.y * m_diff.y * contribution;
                                     c_diff.z = s_diff.z * m_diff.z * contribution;
@@ -950,10 +953,15 @@ auto inline clip_triangle_against_plane(                                //
             vec3 b_P = attr.P_world[b_idx];
             vec3 c_P = attr.P_world[c_idx];
 
+            vec3 a_N = attr.N_world[a_idx];
+            vec3 b_N = attr.N_world[b_idx];
+            vec3 c_N = attr.N_world[c_idx];
+
             // ab
             vec4 ab = {};
             vec2 ab_uv = {};
             vec3 ab_P = {};
+            vec3 ab_N = {};
             {
                 f32 d_a = ds[a_idx];
                 f32 d_b = ds[b_idx];
@@ -961,11 +969,13 @@ auto inline clip_triangle_against_plane(                                //
                 ab = lerp(a, t, b);
                 ab_uv = lerp(a_uv, t, b_uv);
                 ab_P = lerp(a_P, t, b_P);
+                ab_N = lerp(a_N, t, b_N);
             }
 
             vec4 ac = {};
             vec2 ac_uv = {};
             vec3 ac_P = {};
+            vec3 ac_N = {};
             {
                 f32 d_a = ds[a_idx];
                 f32 d_c = ds[c_idx];
@@ -973,6 +983,7 @@ auto inline clip_triangle_against_plane(                                //
                 ac = lerp(a, t, c);
                 ac_uv = lerp(a_uv, t, c_uv);
                 ac_P = lerp(a_P, t, c_P);
+                ac_N = lerp(a_N, t, c_N);
             }
 
             i32 start_idx = vertices.count();
@@ -1007,6 +1018,11 @@ auto inline clip_triangle_against_plane(                                //
                 b_P,
                 c_P,
             };
+            ab_b_c_attr.N_world = {
+                ab_N, //
+                b_N,  //
+                c_N   //
+            };
             out_attrs.push(ab_b_c_attr);
             TriangleAttribute ac_ab_c_attr = attr;
             ac_ab_c_attr.uv = {
@@ -1018,6 +1034,11 @@ auto inline clip_triangle_against_plane(                                //
                 ac_P, //
                 ab_P, //
                 c_P   //
+            };
+            ac_ab_c_attr.N_world = {
+                ac_N, //
+                ab_N, //
+                c_N   //
             };
             out_attrs.push(ac_ab_c_attr);
         }
@@ -1039,9 +1060,14 @@ auto inline clip_triangle_against_plane(                                //
             vec3 b_P = attr.P_world[b_idx];
             vec3 c_P = attr.P_world[c_idx];
 
+            vec3 a_N = attr.N_world[a_idx];
+            vec3 b_N = attr.N_world[b_idx];
+            vec3 c_N = attr.N_world[c_idx];
+
             vec4 ab;
             vec2 ab_uv;
             vec3 ab_P;
+            vec3 ab_N;
             // b'
             {
                 f32 d_a = ds[a_idx];
@@ -1050,10 +1076,12 @@ auto inline clip_triangle_against_plane(                                //
                 ab = lerp(a, t, b);
                 ab_uv = lerp(a_uv, t, b_uv);
                 ab_P = lerp(a_P, t, b_P);
+                ab_N = lerp(a_N, t, b_N);
             }
             vec4 ac;
             vec2 ac_uv;
             vec3 ac_P;
+            vec3 ac_N;
             {
                 f32 d_a = ds[a_idx];
                 f32 d_c = ds[c_idx];
@@ -1061,6 +1089,7 @@ auto inline clip_triangle_against_plane(                                //
                 ac = lerp(a, t, c);
                 ac_uv = lerp(a_uv, t, c_uv);
                 ac_P = lerp(a_P, t, c_P);
+                ac_N = lerp(a_N, t, c_N);
             }
 
             i32 start_idx = vertices.count();
@@ -1084,6 +1113,11 @@ auto inline clip_triangle_against_plane(                                //
                 a_P,  //
                 ab_P, //
                 ac_P  //
+            };
+            new_attr.N_world = {
+                a_N,  //
+                ab_N, //
+                ac_N  //
             };
             out_attrs.push(new_attr);
         }
@@ -1147,32 +1181,40 @@ auto inline render_mesh_gambetta( //
 
         // Backface culling
         auto not_culled_triangles = List<ivec3>::create(mesh->triangles.count(), temp.arena);
-        auto not_culled_normals = List<vec3>::create(mesh->triangles.count(), temp.arena);
         auto attrs = List<TriangleAttribute>::create(mesh->triangles.count(), temp.arena);
         for (u32 i = 0; i < mesh->triangles.count(); i++) {
             const ivec3 triangle = mesh->triangles[i];
+            const ivec3 ni = mesh->normal_indices[i];
             const i32 sampe_vertex_idx = triangle.x;
             const vec4 sample_vertex = mesh->vertices[sampe_vertex_idx];
             const vec3 cam_direction_M = (sample_vertex - cam_pos_M).xyz();
-            if (dot(cam_direction_M, mesh->normals[i]) < 0) {
+
+            vec3 N1 = mesh->normals[ni.x];
+            vec3 N2 = mesh->normals[ni.y];
+            vec3 N3 = mesh->normals[ni.z];
+
+            vec4 P0 = mesh->vertices[triangle.x];
+            vec4 P1 = mesh->vertices[triangle.y];
+            vec4 P2 = mesh->vertices[triangle.z];
+            vec3 triangle_normal = face_normal(P0, P1, P2);
+
+            if (dot(cam_direction_M, triangle_normal) < 0) {
                 not_culled_triangles.push(mesh->triangles[i]);
-                not_culled_normals.push(mesh->normals[i]);
                 TriangleAttribute attr = {};
 
                 if (instance.texture_id.v > 0) {
                     attr.texture = get_texture(instance.texture_id, textures);
                     attr.texture_wrap_mode = instance.texture_wrap_mode;
-                    attr.uv[0] = mesh->uv[mesh->uv_indicies[i].x];
-                    attr.uv[1] = mesh->uv[mesh->uv_indicies[i].y];
-                    attr.uv[2] = mesh->uv[mesh->uv_indicies[i].z];
+                    attr.uv[0] = mesh->uv[mesh->uv_indices[i].x];
+                    attr.uv[1] = mesh->uv[mesh->uv_indices[i].y];
+                    attr.uv[2] = mesh->uv[mesh->uv_indices[i].z];
                 }
                 attr.material = instance.material;
 
-                attr.N_world = normalized((vec4(mesh->normals[i], 0.0f) * M_to_W).xyz());
+                attr.N_world[0] = normalized((vec4(N1, 0.0f) * M_to_W).xyz());
+                attr.N_world[1] = normalized((vec4(N2, 0.0f) * M_to_W).xyz());
+                attr.N_world[2] = normalized((vec4(N3, 0.0f) * M_to_W).xyz());
                 // TODO: Handle clipping
-                vec4 P0 = mesh->vertices[triangle.x];
-                vec4 P1 = mesh->vertices[triangle.y];
-                vec4 P2 = mesh->vertices[triangle.z];
                 attr.P_world[0] = (P0 * M_to_W).xyz();
                 attr.P_world[1] = (P1 * M_to_W).xyz();
                 attr.P_world[2] = (P2 * M_to_W).xyz();

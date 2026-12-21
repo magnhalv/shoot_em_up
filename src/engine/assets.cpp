@@ -183,14 +183,17 @@ auto load_mesh(GameAssets* game_assets, MeshId id) -> void {
             asset->asset_memory->mesh.uv = Array<vec2>::from_memory_slice(meta->mesh.uv_count, data);
             data += sizeof(vec2) * meta->mesh.uv_count;
 
+            asset->asset_memory->mesh.normals = Array<vec3>::from_memory_slice(meta->mesh.normal_count, data);
+            data += sizeof(vec3) * meta->mesh.normal_count;
+
             asset->asset_memory->mesh.triangles = Array<ivec3>::from_memory_slice(meta->mesh.triangle_count, data);
             data += sizeof(ivec3) * meta->mesh.triangle_count;
 
-            asset->asset_memory->mesh.uv_indices = Array<ivec3>::from_memory_slice(meta->mesh.uv_index_count, data);
-            data += sizeof(ivec3) * meta->mesh.uv_index_count;
+            asset->asset_memory->mesh.uv_indices = Array<ivec3>::from_memory_slice(meta->mesh.uv_indices_count, data);
+            data += sizeof(ivec3) * meta->mesh.uv_indices_count;
 
-            asset->asset_memory->mesh.normals = Array<vec3>::from_memory_slice(meta->mesh.normal_count, data);
-            data += sizeof(vec3) * meta->mesh.normal_count;
+            asset->asset_memory->mesh.normal_indices = Array<ivec3>::from_memory_slice(meta->mesh.normal_indices_count, data);
+            data += sizeof(ivec3) * meta->mesh.normal_indices_count;
 
             LoadAssetWork* work = allocate<LoadAssetWork>(task->memory);
             work->size = meta->mesh.data_size;
