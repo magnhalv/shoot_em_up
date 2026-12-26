@@ -813,6 +813,94 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
             case RenderCommands_RenderEntryLine: {
                 TIMED_BLOCK("render_entry_line");
                 RenderEntryLine* entry = (RenderEntryLine*)data;
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryCircle: {
+                TIMED_BLOCK("render_entry_circle");
+                auto entry = (RenderEntryCircle*)data;
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryFilledCircle: {
+                TIMED_BLOCK("render_filled_circle");
+                auto entry = (RenderEntryFilledCircle*)data;
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryTriangle: {
+                TIMED_BLOCK("render_entry_triangle");
+                auto entry = (RenderEntryTriangle*)data;
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryFilledTriangle: {
+                TIMED_BLOCK("render_entry_filled_triangle");
+                auto entry = (RenderEntryFilledTriangle*)data;
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryShadedTriangle: {
+                TIMED_BLOCK("render_entry_shaded_triangle");
+                auto entry = (RenderEntryShadedTriangle*)data;
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryTriMesh: {
+                TIMED_BLOCK("render_entry_tri_mesh");
+                auto entry = (RenderEntryTriMesh*)data;
+                if (group->lights.count() > 0) {
+                    auto light = group->lights[0];
+                    auto world_to_view = lookAt(light.spot.P, light.spot.P + light.spot.L, vec3(0.0f, 1.0f, 0.0f));
+                    vec4 P = vec4(light.spot.P, 1.0f);
+                    render_mesh_shadow(      //
+                        &entry->model,       //
+                        entry->instances,    //
+                        world_to_view,       //
+                        group->view_to_clip, //
+                        P,                   //
+                        tile->rect, *framebuffer);
+                }
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryTriMeshWireframe: {
+                TIMED_BLOCK("render_entry_wireframe");
+                auto entry = (RenderEntryTriMesh*)data;
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryBitmap: {
+                TIMED_BLOCK("render_entry_bitmap");
+                auto* entry = (RenderEntryBitmap*)data;
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryQuad: {
+                TIMED_BLOCK("render_entry_quad");
+                auto* entry = (RenderEntryQuad*)data;
+                base_address += sizeof(*entry);
+            } break;
+            default: InvalidCodePath;
+            }
+        }
+        scratch_end(temp);
+    }
+    {
+        Temp temp = scratch_begin();
+        for (i32 i = 0; i < group->sort_keys.count(); i++) {
+            u64 base_address = group->sort_entries_offset[command_render_order[i]];
+            RenderGroupEntryHeader* header = (RenderGroupEntryHeader*)(group->push_buffer + base_address);
+            base_address += sizeof(RenderGroupEntryHeader);
+
+            void* data = (u8*)header + sizeof(*header);
+            switch (header->type) {
+            case RenderCommands_RenderEntryClear: {
+                TIMED_BLOCK("render_entry_clear");
+                RenderEntryClear* entry = (RenderEntryClear*)data;
+                //               clear(entry->color, tile, framebuffer);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryClearCheckPattern: {
+                TIMED_BLOCK("clear_check_pattern");
+                auto* entry = (RenderEntryClearCheckPattern*)data;
+                //                clear_check_pattern(*framebuffer, tile, entry->color1, entry->color2);
+                base_address += sizeof(*entry);
+            } break;
+            case RenderCommands_RenderEntryLine: {
+                TIMED_BLOCK("render_entry_line");
+                RenderEntryLine* entry = (RenderEntryLine*)data;
                 render_line_gambetta(entry->start, entry->end, entry->color, tile->rect, *framebuffer, temp.arena);
                 base_address += sizeof(*entry);
             } break;

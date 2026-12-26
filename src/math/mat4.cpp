@@ -208,9 +208,24 @@ mat4 lookAt(const vec3& position, const vec3& target, const vec3& up) {
     if (r == vec3(0, 0, 0)) {
         return mat4_identity(); // Error
     }
-    vec3 t = vec3(-dot(r, position), -dot(up, position), -dot(f, position));
+    vec3 upp = normalized(cross(f, r));
+    vec3 t = vec3(-dot(r, position), -dot(upp, position), -dot(f, position));
 
-    return mat4(r.x, r.y, r.z, 0, up.x, up.y, up.z, 0, f.x, f.y, f.z, 0, t.x, t.y, t.z, 1);
+    mat4 result = mat4(         //
+        r.x, r.y, r.z, 0,       //
+        upp.x, upp.y, upp.z, 0, //
+        f.x, f.y, f.z, 0,       //
+        t.x, t.y, t.z, 1        //
+    );
+    return mat4(            //
+        r.x, upp.x, f.x, 0, //
+        r.y, upp.y, f.y, 0, //
+        r.z, upp.z, f.z, 0, //
+        t.x, t.y, t.z, 1    //
+    );
+
+    // return transposed(result);
+    // return result;
 }
 
 auto identity() -> mat4 {

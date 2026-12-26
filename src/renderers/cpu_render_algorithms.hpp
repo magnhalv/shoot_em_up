@@ -208,7 +208,6 @@ auto inline set_pixel_with_z_buffer(i32 x, i32 y, f32 z, u32 color, Rectangle2i 
     if (is_inside(ivec2(x, y), clip_rect) && z > *curr_z) {
         buffer.color.set(x, y, color);
         buffer.z.set_f32(x, y, z);
-        buffer.shadow.set_f32(x, y, z);
     }
 }
 
@@ -605,11 +604,96 @@ auto inline A_T_3(f32 px, f32 py, f32 x1, f32 y1, f32 x2, f32 y2) -> f32 {
     return ((py - y2) * (x1 - x2)) + ((y1 - y2) * (x2 - px));
 }
 
+auto inline rasterize_triangle_shadow(                             //
+    vec3 P1, vec3 P2, vec3 P3,                                     //
+    vec4 camera_pos_W,                                             //
+    Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena //
+    ) -> void {
+    i32 x_min = floor_f32_to_i32(hm::min(P1.x, P2.x, P3.x));
+    i32 y_min = floor_f32_to_i32(hm::min(P1.y, P2.y, P3.y));
+    i32 x_max = ceil_f32_to_i32(hm::max(P1.x, P2.x, P3.x));
+    i32 y_max = ceil_f32_to_i32(hm::max(P1.y, P2.y, P3.y));
+
+    x_min = hm::max(clip_rect.min_x, x_min);
+    y_min = hm::max(clip_rect.min_y, y_min);
+    x_max = hm::min(clip_rect.max_x, x_max);
+    y_max = hm::min(clip_rect.max_y, y_max);
+
+    const f32 x1 = P1.x;
+    const f32 y1 = P1.y;
+    const f32 z1 = P1.z;
+    const f32 x2 = P2.x;
+    const f32 y2 = P2.y;
+    const f32 z2 = P2.z;
+    const f32 x3 = P3.x;
+    const f32 y3 = P3.y;
+    const f32 z3 = P3.z;
+
+    const f32 A = ((y1 - y3) * (x2 - x3)) + ((y2 - y3) * (x3 - x1));
+
+    const f32 f12_x0y0 = ((y2 - y3) * x1) + ((x3 - x2) * y1) + (x2 * y3) - (x3 * y2);
+    const f32 f20_x1y1 = ((y3 - y1) * x2) + ((x1 - x3) * y2) + (x3 * y1) - (x1 * y3);
+    const f32 f01_x2y2 = ((y1 - y2) * x3) + ((x2 - x1) * y3) + (x1 * y2) - (x2 * y1);
+    // Offscreen-point. Used to determine whether the triangel should draw its edge or not, Useful when shared with another triangle.
+    const f32 f12_osp = ((y2 - y3) * -1.0f) + ((x3 - x2) * -1.0f) + (x2 * y3) - (x3 * y2);
+    const f32 f20_osp = ((y3 - y1) * -1.0f) + ((x1 - x3) * -1.0f) + (x3 * y1) - (x1 * y3);
+    const f32 f01_osp = ((y1 - y2) * -1.0f) + ((x2 - x1) * -1.0f) + (x1 * y2) - (x2 * y1);
+
+    const f32 f12_check = f12_x0y0 * f12_osp;
+    const f32 f20_check = f20_x1y1 * f20_osp;
+    const f32 f01_check = f01_x2y2 * f01_osp;
+
+    // The differentiate of A_T_0, A_T_2, A_T_3
+    f32 db1_dx = (y3 - y2) / A;
+    f32 db1_dy = (x2 - x3) / A;
+
+    f32 db2_dx = (y1 - y3) / A;
+    f32 db2_dy = (x3 - x1) / A;
+
+    f32 db3_dx = (y2 - y1) / A;
+    f32 db3_dy = (x1 - x2) / A;
+
+    f32 px_min = (f32)x_min + 0.5f;
+    f32 py_min = (f32)y_min + 0.5f;
+
+    f32 b1_min = A_T_1(px_min, py_min, x2, y2, x3, y3) / A;
+    f32 b2_min = A_T_2(px_min, py_min, x1, y1, x3, y3) / A;
+    f32 b3_min = A_T_3(px_min, py_min, x1, y1, x2, y2) / A;
+
+    for (i32 y = y_min; y < y_max; y++) {
+        // Potentially we'll recompute b1, b2, b3 on every y to avoid floating point prectision drift
+        f32 b1 = b1_min;
+        f32 b2 = b2_min;
+        f32 b3 = b3_min;
+        for (i32 x = x_min; x < x_max; x++) {
+            if (b1 >= 0 && b2 >= 0 && b3 >= 0) {
+                if ((b1 > 0 || f12_check > 0) && //
+                    (b2 > 0 || f20_check > 0) && //
+                    (b3 > 0 || f01_check > 0)    //
+                ) {
+                    f32 inv_z = (b1)*z1 + (b2)*z2 + (b3)*z3;
+                    f32 curr_inv_z = *buffer.shadow.get_pixel_f32(x, y);
+                    // z > curr_z even though z grows forward. This is due to the 1/z which gives a smaller z-component the further away it is.
+                    if (inv_z > curr_inv_z) {
+                        buffer.shadow.set_f32(x, y, inv_z);
+                    }
+                }
+            }
+
+            b1 += db1_dx;
+            b2 += db2_dx;
+            b3 += db3_dx;
+        }
+        b1_min += db1_dy;
+        b2_min += db2_dy;
+        b3_min += db3_dy;
+    }
+}
 auto inline rasterize_triangle(                                    //
     vec3 P1, vec3 P2, vec3 P3,                                     //
     vec4 color,                                                    //
     TriangleAttribute attr,                                        //
-    Array<Light> lights, vec4 camera_pos,                          //
+    Array<Light> lights, vec4 camera_pos_W,                        //
     mat4 W_to_clip,                                                //
     Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena //
     ) -> void {
@@ -755,7 +839,7 @@ auto inline rasterize_triangle(                                    //
                                     {
                                         f32 n_dot_l = dot(N_W, l);
                                         if (n_dot_l > 0.0f) {
-                                            vec3 v = normalized(camera_pos.xyz() - P_W);
+                                            vec3 v = normalized(camera_pos_W.xyz() - P_W);
                                             vec3 r = normalized((2.0f * (dot(N_W, l)) * N_W) - l);
                                             f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
                                             vec4 m_spec = attr.material.specular;
@@ -803,7 +887,7 @@ auto inline rasterize_triangle(                                    //
                                         {
                                             f32 n_dot_l = dot(N_W, l);
                                             if (n_dot_l > 0.0f) {
-                                                vec3 v = normalized(camera_pos.xyz() - P_W);
+                                                vec3 v = normalized(camera_pos_W.xyz() - P_W);
                                                 vec3 r = normalized((2.0f * (dot(N_W, l)) * N_W) - l);
                                                 f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
                                                 vec4 m_spec = attr.material.specular;
@@ -1283,7 +1367,6 @@ auto inline render_mesh_gambetta( //
         auto clip_space_vertices = List<vec4>::create(MAX_VERTEX_COUNT, temp.arena);
         mat4 M_to_V = M_to_W * world_to_view;
         mat4 M_to_Clip = M_to_V * view_to_clip;
-        mat4 W_to_Clip = world_to_view * view_to_clip;
         for (u32 i = 0; i < mesh->vertices.count(); i++) {
             clip_space_vertices.push(mesh->vertices[i] * M_to_Clip);
         }
@@ -1326,6 +1409,83 @@ auto inline render_mesh_gambetta( //
                     view_to_clip, clip_rect, buffer, temp.arena //
                 );
             }
+        }
+        scratch_end(temp);
+    }
+}
+
+auto inline render_mesh_shadow( //
+    TriMesh* mesh,
+    Array<MeshInstance> instances,             //
+    const mat4& world_to_view,                 //
+    const mat4& view_to_clip,                  //
+    const vec4& camera_position,               //
+    Rectangle2i clip_rect, FrameBuffer& buffer //
+    ) -> void {
+    Temp temp = scratch_begin();
+    for (const auto& instance : instances) {
+        mat4 M_to_W = instance.transform.to_mat4();
+        mat4 W_to_M = inverse(M_to_W);
+        vec4 cam_pos_M = camera_position * W_to_M;
+
+        // Backface culling
+        auto not_culled_triangles = List<ivec3>::create(mesh->triangles.count(), temp.arena);
+        auto attrs = List<TriangleAttribute>::create(mesh->triangles.count(), temp.arena);
+        for (u32 i = 0; i < mesh->triangles.count(); i++) {
+            const ivec3 triangle = mesh->triangles[i];
+
+            vec4 P0 = mesh->vertices[triangle.x];
+            vec4 P1 = mesh->vertices[triangle.y];
+            vec4 P2 = mesh->vertices[triangle.z];
+
+            vec4 V1 = (P1 - P0) * 0.5f;
+            vec4 V2 = (P2 - P0) * 0.5f;
+            vec4 center = P0 + V1 + V2;
+            const vec3 cam_direction_M = (center - cam_pos_M).xyz();
+
+            vec3 triangle_normal = face_normal(P0, P1, P2);
+
+            if (dot(cam_direction_M, triangle_normal) < 0) {
+                not_culled_triangles.push(mesh->triangles[i]);
+                TriangleAttribute attr = {};
+                attrs.push(attr);
+            }
+        }
+
+        // Transform to clip space
+        auto clip_space_vertices = List<vec4>::create(MAX_VERTEX_COUNT, temp.arena);
+        mat4 M_to_V = M_to_W * world_to_view;
+        mat4 M_to_Clip = M_to_V * view_to_clip;
+        for (u32 i = 0; i < mesh->vertices.count(); i++) {
+            clip_space_vertices.push(mesh->vertices[i] * M_to_Clip);
+        }
+
+        // Clip triangles
+        auto clipped_triangles = List<ivec3>::create(MAX_TRIANGLE_COUNT, temp.arena);
+        auto clipped_attrs = List<TriangleAttribute>::create(MAX_TRIANGLE_COUNT, temp.arena);
+        clip_triangles_against_z_planes(                        //
+            clip_space_vertices,                                //
+            not_culled_triangles.to_array(), clipped_triangles, //
+            attrs.to_array(), clipped_attrs                     //
+        );
+
+        // Projection
+        auto projected_vertices = Array<vec3>::create(clip_space_vertices.count(), temp.arena);
+        for (i32 i = 0; i < clip_space_vertices.count(); i++) {
+            projected_vertices[i] = project_vertex(clip_space_vertices[i], buffer.color.width, buffer.color.height);
+        }
+
+        // Rasterize
+        for (i32 i = 0; i < clipped_triangles.count(); i++) {
+            ivec3 index = clipped_triangles[i];
+            vec3 a = projected_vertices[index.x];
+            vec3 b = projected_vertices[index.y];
+            vec3 c = projected_vertices[index.z];
+            rasterize_triangle_shadow(        //
+                a, b, c,                      //
+                camera_position,              //
+                clip_rect, buffer, temp.arena //
+            );
         }
         scratch_end(temp);
     }

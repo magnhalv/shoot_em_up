@@ -478,26 +478,26 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
             vec3 teapot_P = vec3(0, -1.0, 4);
             if (cube_mesh) {
                 vec3 center = vec3(app_input->client_width / 2.0f, app_input->client_height / 2.0f, 1.0f);
-                auto* mesh_el = PushRenderElement(&group, RenderEntryTriMesh, 0);
-                mesh_el->model.vertices = cube_mesh->vertices;
-                mesh_el->model.uv = cube_mesh->uv;
-                mesh_el->model.normals = cube_mesh->normals;
+                auto* light_el = PushRenderElement(&group, RenderEntryTriMesh, 0);
+                light_el->model.vertices = cube_mesh->vertices;
+                light_el->model.uv = cube_mesh->uv;
+                light_el->model.normals = cube_mesh->normals;
 
-                mesh_el->model.triangles = cube_mesh->triangles;
-                mesh_el->model.uv_indices = cube_mesh->uv_indices;
-                mesh_el->model.normal_indices = cube_mesh->normal_indices;
+                light_el->model.triangles = cube_mesh->triangles;
+                light_el->model.uv_indices = cube_mesh->uv_indices;
+                light_el->model.normal_indices = cube_mesh->normal_indices;
 
-                mesh_el->instances = Array<MeshInstance>::create(1, g_transient);
+                light_el->instances = Array<MeshInstance>::create(1, g_transient);
 
                 const vec3 up(0.0f, 1.0f, 0.0f);
                 auto colors = Array<vec4>::create(1, *g_transient);
                 colors[0] = WHITE;
                 vec3 P = vec3(sin((f32)app_input->t) * 3.0f, 1.0f, 1.0f);
-                mesh_el->instances[0].transform.scale = vec3(0.1f, 0.1f, 0.1f);
-                mesh_el->instances[0].transform.position = P;
-                mesh_el->instances[0].transform.rotation = angle_axis(0, up);
-                mesh_el->instances[0].colors = colors;
-                mesh_el->instances[0].material = {
+                light_el->instances[0].transform.scale = vec3(0.1f, 0.1f, 0.1f);
+                light_el->instances[0].transform.position = P;
+                light_el->instances[0].transform.rotation = angle_axis(0, up);
+                light_el->instances[0].colors = colors;
+                light_el->instances[0].material = {
                     .gls = 1.0f,      //
                     .specular = {},   //
                     .diffuse = {},    //
