@@ -7,6 +7,7 @@ enum LightKind : i32 {
     LightKind__Point = 0,
     LightKind__Ambient,
     LightKind__Directional,
+    LightKind__Spot,
 };
 
 struct Light {
@@ -24,6 +25,11 @@ struct Light {
             vec3 L;
         } directional;
 
+        struct {
+            vec3 P;
+            vec3 L;
+            f32 angle;
+        } spot;
         struct {
         } ambient;
     };
@@ -56,6 +62,17 @@ auto inline AmbientLight(vec4 color, f32 d_max) -> Light {
         .d_min = 1.0f,              //
         .d_max = d_max,             //
         .ambient = {}               //
+    };
+}
+
+auto inline SpotLight(vec4 color, vec3 P, vec3 L, f32 A, f32 d_max) -> Light {
+    return Light{
+        .kind = LightKind__Spot,                    //
+        .color = color,                             //
+        .d_min = 5.0f,                              //
+        .d_max = d_max,                             //
+        .spot = { .P = P, .L = L, .angle = cos(A) } //
+
     };
 }
 

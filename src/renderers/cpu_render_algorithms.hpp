@@ -77,6 +77,7 @@ struct TriangleAttribute {
 
     StackArray<vec3, 3> P_world;
     StackArray<vec3, 3> N_world;
+    bool shadow;
 };
 
 // TODO: Premultiplied alpha
@@ -207,6 +208,7 @@ auto inline set_pixel_with_z_buffer(i32 x, i32 y, f32 z, u32 color, Rectangle2i 
     if (is_inside(ivec2(x, y), clip_rect) && z > *curr_z) {
         buffer.color.set(x, y, color);
         buffer.z.set_f32(x, y, z);
+        buffer.shadow.set_f32(x, y, z);
     }
 }
 
@@ -608,6 +610,7 @@ auto inline rasterize_triangle(                                    //
     vec4 color,                                                    //
     TriangleAttribute attr,                                        //
     Array<Light> lights, vec4 camera_pos,                          //
+    mat4 W_to_clip,                                                //
     Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena //
     ) -> void {
 
@@ -720,52 +723,105 @@ auto inline rasterize_triangle(                                    //
                             for (auto& light : lights) {
                                 vec4 s_diff = srgb_to_linear1(light.color);
                                 vec4 s_spec = srgb_to_linear1(light.color);
-                                f32 I = 0.0f;
-                                {
-                                    f32 d_min = light.d_min;
-                                    f32 d_max = light.d_max;
-                                    f32 d_min_sqr = d_min * d_min;
-                                    vec3 to_light = light.point.P - P_W;
-                                    f32 d_sqr = dot(to_light, to_light);
-                                    d_sqr = hm::max(d_sqr, d_min_sqr);
-                                    f32 d = len(light.point.P - P_W);
-                                    if (d < d_min) {
-                                        I = 1.0f;
-                                    }
-                                    else {
-                                        I = d_min_sqr / d_sqr;
-                                    }
-                                    // else if (d < light.d_max) {
-                                    //     I = (d_max - d) / (d_max - d_min);
-                                    // }
-                                }
 
-                                vec3 l = normalized(light.point.P - P_W);
                                 vec3 N1_W = attr.N_world[0];
                                 vec3 N2_W = attr.N_world[1];
                                 vec3 N3_W = attr.N_world[2];
                                 vec3 N_W = normalized(((N1_W * b1) + (N2_W * b2) + (N3_W * b3)) / one_over_w);
-                                vec4 c_spec = {};
-                                {
-                                    f32 n_dot_l = dot(N_W, l);
-                                    if (n_dot_l > 0.0f) {
-                                        vec3 v = normalized(camera_pos.xyz() - P_W);
-                                        vec3 r = normalized((2.0f * (dot(N_W, l)) * N_W) - l);
-                                        f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
-                                        vec4 m_spec = attr.material.specular;
-                                        c_spec.x = s_spec.x * m_spec.x * contribution;
-                                        c_spec.y = s_spec.y * m_spec.y * contribution;
-                                        c_spec.z = s_spec.z * m_spec.z * contribution;
+                                if (light.kind == LightKind__Point) {
+                                    // candidate for extraction
+                                    f32 I = 0.0f;
+                                    {
+                                        f32 d_min = light.d_min;
+                                        f32 d_max = light.d_max;
+                                        f32 d_min_sqr = d_min * d_min;
+                                        vec3 to_light = light.point.P - P_W;
+                                        f32 d_sqr = dot(to_light, to_light);
+                                        d_sqr = hm::max(d_sqr, d_min_sqr);
+                                        f32 d = len(light.point.P - P_W);
+                                        if (d < d_min) {
+                                            I = 1.0f;
+                                        }
+                                        else {
+                                            I = d_min_sqr / d_sqr;
+                                        }
+                                        // else if (d < light.d_max) {
+                                        //     I = (d_max - d) / (d_max - d_min);
+                                        // }
+                                    }
+
+                                    vec3 l = normalized(light.point.P - P_W);
+                                    vec4 c_spec = {};
+                                    {
+                                        f32 n_dot_l = dot(N_W, l);
+                                        if (n_dot_l > 0.0f) {
+                                            vec3 v = normalized(camera_pos.xyz() - P_W);
+                                            vec3 r = normalized((2.0f * (dot(N_W, l)) * N_W) - l);
+                                            f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
+                                            vec4 m_spec = attr.material.specular;
+                                            c_spec.x = s_spec.x * m_spec.x * contribution;
+                                            c_spec.y = s_spec.y * m_spec.y * contribution;
+                                            c_spec.z = s_spec.z * m_spec.z * contribution;
+                                        }
+                                    }
+                                    vec4 c_diff = {};
+                                    {
+                                        f32 contribution = hm::max(dot(N_W, l), 0.0f);
+                                        c_diff.x = s_diff.x * m_diff.x * contribution;
+                                        c_diff.y = s_diff.y * m_diff.y * contribution;
+                                        c_diff.z = s_diff.z * m_diff.z * contribution;
+                                    }
+                                    c_out = c_out + (I * (c_spec + c_diff));
+                                }
+                                else if (light.kind == LightKind__Spot) {
+                                    vec3 L = light.spot.L;
+                                    vec3 PL = normalized(P_W - light.spot.P);
+                                    bool is_inside = light.spot.angle < dot(L, PL);
+                                    if (is_inside) {
+                                        f32 I = 0.0f;
+                                        {
+                                            f32 d_min = light.d_min;
+                                            f32 d_max = light.d_max;
+                                            f32 d_min_sqr = d_min * d_min;
+                                            vec3 to_light = light.spot.P - P_W;
+                                            f32 d_sqr = dot(to_light, to_light);
+                                            d_sqr = hm::max(d_sqr, d_min_sqr);
+                                            f32 d = len(light.spot.P - P_W);
+                                            if (d < d_min) {
+                                                I = 1.0f;
+                                            }
+                                            else {
+                                                I = d_min_sqr / d_sqr;
+                                            }
+                                            // else if (d < light.d_max) {
+                                            //     I = (d_max - d) / (d_max - d_min);
+                                            // }
+                                        }
+
+                                        vec3 l = normalized(light.spot.P - P_W);
+                                        vec4 c_spec = {};
+                                        {
+                                            f32 n_dot_l = dot(N_W, l);
+                                            if (n_dot_l > 0.0f) {
+                                                vec3 v = normalized(camera_pos.xyz() - P_W);
+                                                vec3 r = normalized((2.0f * (dot(N_W, l)) * N_W) - l);
+                                                f32 contribution = pow(hm::max(dot(v, r), 0.0f), attr.material.gls);
+                                                vec4 m_spec = attr.material.specular;
+                                                c_spec.x = s_spec.x * m_spec.x * contribution;
+                                                c_spec.y = s_spec.y * m_spec.y * contribution;
+                                                c_spec.z = s_spec.z * m_spec.z * contribution;
+                                            }
+                                        }
+                                        vec4 c_diff = {};
+                                        {
+                                            f32 contribution = hm::max(dot(N_W, l), 0.0f);
+                                            c_diff.x = s_diff.x * m_diff.x * contribution;
+                                            c_diff.y = s_diff.y * m_diff.y * contribution;
+                                            c_diff.z = s_diff.z * m_diff.z * contribution;
+                                        }
+                                        c_out = c_out + (I * (c_spec + c_diff));
                                     }
                                 }
-                                vec4 c_diff = {};
-                                {
-                                    f32 contribution = hm::max(dot(N_W, l), 0.0f);
-                                    c_diff.x = s_diff.x * m_diff.x * contribution;
-                                    c_diff.y = s_diff.y * m_diff.y * contribution;
-                                    c_diff.z = s_diff.z * m_diff.z * contribution;
-                                }
-                                c_out = c_out + (I * (c_spec + c_diff));
                             }
 
                             vec4 c_ambi = srgb_to_linear1(attr.material.ambient);
@@ -1227,6 +1283,7 @@ auto inline render_mesh_gambetta( //
         auto clip_space_vertices = List<vec4>::create(MAX_VERTEX_COUNT, temp.arena);
         mat4 M_to_V = M_to_W * world_to_view;
         mat4 M_to_Clip = M_to_V * view_to_clip;
+        mat4 W_to_Clip = world_to_view * view_to_clip;
         for (u32 i = 0; i < mesh->vertices.count(); i++) {
             clip_space_vertices.push(mesh->vertices[i] * M_to_Clip);
         }
@@ -1261,12 +1318,12 @@ auto inline render_mesh_gambetta( //
                     a, b, c, color, clip_rect, buffer, temp.arena);
             }
             else {
-                rasterize_triangle(               //
-                    a, b, c,                      //
-                    color,                        //
-                    clipped_attrs[i],             //
-                    lights, camera_position,      //
-                    clip_rect, buffer, temp.arena //
+                rasterize_triangle(                             //
+                    a, b, c,                                    //
+                    color,                                      //
+                    clipped_attrs[i],                           //
+                    lights, camera_position,                    //
+                    view_to_clip, clip_rect, buffer, temp.arena //
                 );
             }
         }

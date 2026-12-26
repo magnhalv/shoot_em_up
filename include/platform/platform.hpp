@@ -27,7 +27,7 @@ const i32 CLIENT_HEIGHT = 720;
 const i32 BYTES_PER_PIXEL = 4;
 
 const u32 MAIN_THREAD_IDX = 0;
-const u32 WORKER_THREAD_COUNT = 3;
+const u32 WORKER_THREAD_COUNT = 7;
 const u32 TOTAL_THREAD_COUNT = WORKER_THREAD_COUNT + 1;
 
 const u32 Gl_Invalid_Id = 0; // TODO: Remove this

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/color.hpp"
+#include "math/math.hpp"
 #include <core/memory.hpp>
 #include <platform/platform.hpp>
 #include <platform/types.hpp>
@@ -168,6 +170,7 @@ struct MeshInstance {
     Transform transform;
     Array<vec4> colors;
     Material material;
+    bool shadow;
 };
 
 struct RenderEntryTriMesh {
@@ -212,7 +215,13 @@ struct Tile {
     bool is_initialized;
 };
 
+enum Buffer2DKind {
+    Buffer2dKind__RGBA8 = 0,
+    Buffer2dKind__F32,
+};
+
 struct Buffer2D {
+    Buffer2DKind kind;
     i32 width;
     i32 height;
     i32 pitch;
@@ -258,6 +267,23 @@ struct Buffer2D {
     }
 };
 
+auto inline buffer2D_min_max(Buffer2D* buf) -> vec2 {
+    Assert(buf->kind == Buffer2dKind__F32);
+    Assert(buf->width >= 1);
+    Assert(buf->height >= 1);
+    f32 entry = *buf->get_pixel_f32(0, 0);
+    vec2 r = { entry, entry };
+    for (i32 y = 0; y < buf->height; y++) {
+        for (i32 x = 0; x < buf->width; x++) {
+            entry = *buf->get_pixel_f32(x, y);
+            r.x = hm::min(entry, r.x);
+            r.y = hm::max(entry, r.y);
+        }
+    }
+    return r;
+}
+
+// TODO: Delete
 struct FrameBuffer {
     i32 width;
     i32 height;
@@ -289,32 +315,6 @@ auto inline generate_tiles(i32 width, i32 height, i32 tile_dim_x, i32 tile_dim_y
     return result;
 }
 
-auto inline generate_tiles(i32 tile_count_x, i32 tile_count_y, Buffer2D* buffer, MemoryArena* arena) -> Array<Buffer2D> {
-    i32 width = buffer->width;
-    i32 height = buffer->height;
-    i32 tile_dim_x = width / tile_count_x;
-    i32 tile_dim_y = height / tile_count_y;
-
-    Array<Buffer2D> result = Array<Buffer2D>::create(tile_count_x * tile_count_y, arena);
-    for (i32 tile_y = 0; tile_y < tile_count_y; tile_y++) {
-        for (i32 tile_x = 0; tile_x < tile_count_x; tile_x++) {
-
-            i32 remainder_x = width - (tile_x + 1) * tile_dim_x;
-            i32 remainder_y = height - (tile_y + 1) * tile_dim_y;
-            // Buffer2D rect = {
-            //     .width = hm::min(remainder_x, tile_dim_x),
-            //     .height = hm::min(remainder_y, tile_dim_y),
-            //
-            // };
-            // result[(tile_y * tile_count_x) + tile_x] = { .rect = rect, .is_dirty = false };
-            //
-            //
-            //
-        }
-    }
-    return result;
-}
-
 auto inline set_pixel(Buffer2D* buffer, i32 x, i32 y, u32 color) -> void {
     Assert(x >= 0 && x < buffer->width);
     Assert(y >= 0 && y < buffer->height);
@@ -338,8 +338,8 @@ inline void apply_frame_buffer_no_init(Buffer2D* src, Buffer2D* dest, Rectangle2
 typedef void (*apply_frame_buffer_fn)(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect);
 global_variable apply_frame_buffer_fn apply_frame_buffer = apply_frame_buffer_no_init;
 
-void apply_frame_buffer_scalar(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect);
-void apply_frame_buffer_AVX512(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect);
+auto apply_frame_buffer_scalar(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect) -> void;
+auto apply_frame_buffer_AVX512(Buffer2D* src, Buffer2D* dest, Rectangle2i dest_rect) -> void;
 auto initialize_renderer_lib() -> void;
 
 // INTERNAL END
@@ -382,6 +382,8 @@ struct Color {
     vec4 v;
 };
 
+enum Framebuffer_Buffer_Kind { FBK__Color = 0, FBK__Shadow };
+
 #define RENDERER_API __cdecl
 
 #define RENDERER_INIT(name) void name(void* context, PlatformApi* platform_api, MemoryBlock* memory)
@@ -408,7 +410,7 @@ typedef RENDERER_DELETE_CONTEXT(renderer_delete_context_fn);
 typedef RENDERER_CREATE_FRAMEBUFFER(renderer_create_framebuffer_fn);
 
 #define RENDERER_APPLY_FRAMEBUFFER(name) \
-    void name(ThreadContext* thread_context, FrameBufferHandle handle, ivec2 offset, ivec2 dims)
+    void name(ThreadContext* thread_context, FrameBufferHandle handle, ivec2 offset, ivec2 dims, Framebuffer_Buffer_Kind kind)
 typedef RENDERER_APPLY_FRAMEBUFFER(renderer_apply_framebuffer_fn);
 
 #define RENDERER_GET_COLOR(name) Color name(FrameBufferHandle handle, i32 offset_x, i32 offset_y)

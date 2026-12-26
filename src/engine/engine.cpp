@@ -475,7 +475,7 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
 
             MeshId cube_id = get_first_mesh_id(state->assets, AssetGroupId_Mesh_Cube);
             LoadedMesh* cube_mesh = get_mesh(state->assets, cube_id);
-
+            vec3 teapot_P = vec3(0, -1.0, 4);
             if (cube_mesh) {
                 vec3 center = vec3(app_input->client_width / 2.0f, app_input->client_height / 2.0f, 1.0f);
                 auto* mesh_el = PushRenderElement(&group, RenderEntryTriMesh, 0);
@@ -504,7 +504,9 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     .ambient = {},    //
                     .emission = WHITE //
                 };
-                *group.lights.push() = PointLight(WHITE, P, 10.0f);
+                //*group.lights.push() = PointLight(WHITE, P, 10.0f);
+                vec3 look_dir = normalized(teapot_P + vec3(0.0f, 0.75f, 0.0f) - P);
+                *group.lights.push() = SpotLight(WHITE, P, look_dir, PI / 6, 10.0f);
             }
 
             if (bitmap && teapot_mesh) {
@@ -538,6 +540,7 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                     .ambient = vec4(0.217f, 0.200f, 0.156f, 1.0f),
                     .emission = {} //
                 };
+                mesh_el->instances[0].shadow = true;
 
                 auto* plane_mesh = PushRenderElement(&group, RenderEntryTriMesh, 0);
                 generate_plane_mesh(&plane_mesh->model, g_transient);
@@ -549,6 +552,7 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
                 plane_mesh->instances[0].colors = global_color_palette.to_array();
                 plane_mesh->instances[0].texture_id = TextureId{ .v = (i32)bitmap_id.value };
                 plane_mesh->instances[0].material = { .gls = 32.0f, .specular = WHITE, .diffuse = WHITE, .ambient = {}, .emission = {} };
+                plane_mesh->instances[0].shadow = true;
 
                 plane_mesh->model.uv[0] = vec2(0.0f, 0.0f);
                 plane_mesh->model.uv[1] = vec2(0.0f, 5.0f);
@@ -1000,12 +1004,11 @@ ENGINE_UPDATE_AND_RENDER(update_and_render) {
         // u32 height = (u32)(sinf((f32)app_input->t) * ((f32)client_height / 2));
         ivec2 window_dims = ivec2(client_width, client_height);
         ivec2 bottom_left = ivec2(0, 0);
-        renderer->apply_framebuffer(thread_context, state->handle_background, bottom_left, window_dims);
-        renderer->apply_framebuffer(thread_context, state->handle_3D, bottom_left, window_dims);
-        renderer->apply_framebuffer(thread_context, state->handle_UI, bottom_left, window_dims);
+        renderer->apply_framebuffer(thread_context, state->handle_3D, bottom_left, window_dims, FBK__Color);
+        // renderer->apply_framebuffer(thread_context, state->handle_UI, bottom_left, window_dims, FBK__Color);
         ivec2 offset = ivec2(50, 50);
         ivec2 dims = ivec2(client_width / 4, client_height / 4);
-        renderer->apply_framebuffer(thread_context, state->handle_3D, offset, dims);
+        renderer->apply_framebuffer(thread_context, state->handle_3D, offset, dims, FBK__Shadow);
     }
 }
 

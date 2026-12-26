@@ -51,9 +51,15 @@ auto apply_frame_buffer_scalar(Buffer2D* src_buf, Buffer2D* dest_buf, Rectangle2
                 i32 src_x = (i32)(src_buf->width * frac_x);
                 i32 src_y = (i32)(src_buf->height * frac_y);
 
-                u32 src_color = *src_buf->get_pixel(src_x, src_y);
-                if (src_color > 0) {
+                if (src_buf->kind == Buffer2dKind__RGBA8) {
+                    u32 src_color = *src_buf->get_pixel(src_x, src_y);
                     dest_buf->set(x, y, src_color);
+                }
+                else {
+                    f32 channel = *src_buf->get_pixel_f32(src_x, src_y);
+                    u8 c8 = (u8)(channel);
+                    u32 c = c8 << 24 | c8 << 16 | c8 << 8 | c8;
+                    dest_buf->set(x, y, c);
                 }
             }
         }
@@ -74,10 +80,16 @@ auto apply_frame_buffer_scalar(Buffer2D* src_buf, Buffer2D* dest_buf, Rectangle2
                 for (i32 box_y = src_y; box_y < box_end_y; box_y++) {
                     for (i32 box_x = src_x; box_x < box_end_x; box_x++) {
                         u32 src_color = *src_buf->get_pixel(box_x, box_y);
-                        if (src_color == 0) {
-                            continue;
+                        vec4 l1;
+                        if (src_buf->kind == Buffer2dKind__RGBA8) {
+                            l1 = unpack4x8_srgb255_to_linear1(src_color);
                         }
-                        vec4 l1 = unpack4x8_srgb255_to_linear1(src_color);
+                        else {
+                            f32 channel = *src_buf->get_pixel_f32(src_x, src_y);
+                            u8 c8 = (u8)(channel);
+                            u32 c = c8 << 24 | c8 << 16 | c8 << 8 | c8;
+                            l1 = unpack4x8_srgb255_to_linear1(c);
+                        }
                         c_l1 = c_l1 + (l1 * r);
                     }
                 }

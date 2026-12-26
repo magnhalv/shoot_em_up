@@ -1,3 +1,4 @@
+#include <cstdio>
 #include <immintrin.h>
 #include <platform/platform.hpp>
 
@@ -221,6 +222,9 @@ static void clear_check_pattern(FrameBuffer& buffer, Tile* tile, vec4 color1, ve
         }
         void* dest = (void*)buffer.z.get_pixel(min_x, y);
         clear_memory(dest, buffer.z.bytes_per_pixel * (max_x - min_x));
+
+        dest = (void*)buffer.shadow.get_pixel(min_x, y);
+        clear_memory(dest, buffer.shadow.bytes_per_pixel * (max_x - min_x));
     }
 }
 
@@ -838,7 +842,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                 rasterize_triangle(                      //
                     entry->P0, entry->P1, entry->P2,     //
                     entry->color, attr,                  //
-                    {}, {},                              //
+                    {}, {}, {},                          //
                     tile->rect, *framebuffer, temp.arena //
                 );
                 base_address += sizeof(*entry);
@@ -850,7 +854,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                 rasterize_triangle(                      //
                     entry->P0, entry->P1, entry->P2,     //
                     entry->color, attr,                  //
-                    {}, {},                              //
+                    {}, {}, {},                          //
                     tile->rect, *framebuffer, temp.arena //
                 );
                 base_address += sizeof(*entry);
@@ -1007,10 +1011,12 @@ extern "C" __declspec(dllexport) RENDERER_CREATE_FRAMEBUFFER(win32_renderer_crea
     {
         Buffer2D* z = &fb->z;
         resize_buffer_2D(z, width, height, sizeof(f32));
+        z->kind = Buffer2dKind__F32;
     }
     {
-        Buffer2D* f = &fb->shadow;
-        resize_buffer_2D(f, width, height, sizeof(f32));
+        Buffer2D* shadow = &fb->shadow;
+        resize_buffer_2D(shadow, width, height, sizeof(f32));
+        shadow->kind = Buffer2dKind__F32;
     }
     fb->tiles = generate_tiles(width, height, width / 8, height / 5, &state.permanent);
 
@@ -1076,18 +1082,44 @@ extern "C" __declspec(dllexport) RENDERER_APPLY_FRAMEBUFFER(win32_renderer_apply
     Buffer2D dest_slice = buffer2d_slice(*dest_buffer, offset, dims);
 
     Array<Rectangle2i> rects = buffer2d_split_in_rects(dest_slice, 8, 8, &state.transient);
+    if (kind == FBK__Color) {
+        Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(rects.count(), &state.transient);
+        for (u32 i = 0; i < jobs.count(); i++) {
+            ApplyFramebufferJob* job = &jobs[i];
+            job->id = i;
+            job->src = &sample_buffer->color;
+            job->dest = &dest_slice;
+            job->dest_rect = rects[i];
+            Platform->add_work_queue_entry(thread_context->queue, execute_apply_frame_buffer_job, job);
+        }
 
-    Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(rects.count(), &state.transient);
-    for (u32 i = 0; i < jobs.count(); i++) {
-        ApplyFramebufferJob* job = &jobs[i];
-        job->id = i;
-        job->src = &sample_buffer->color;
-        job->dest = &dest_slice;
-        job->dest_rect = rects[i];
-        Platform->add_work_queue_entry(thread_context->queue, execute_apply_frame_buffer_job, job);
+        Platform->complete_all_work(thread_context);
     }
+    else if (kind == FBK__Shadow) {
+        vec2 min_max = buffer2D_min_max(&sample_buffer->shadow);
+        f32 min = min_max.x;
+        f32 max = min_max.y;
+        f32 delta = max - min;
+        for (i32 y = 0; y < sample_buffer->shadow.height; y++) {
+            for (i32 x = 0; x < sample_buffer->shadow.width; x++) {
+                f32 v = *sample_buffer->shadow.get_pixel_f32(x, y);
+                v = clamp((v - min) / delta, 0.0f, 1.0f) * 255.0f;
+                sample_buffer->shadow.set_f32(x, y, v);
+            }
+        }
 
-    Platform->complete_all_work(thread_context);
+        Array<ApplyFramebufferJob> jobs = Array<ApplyFramebufferJob>::create(rects.count(), &state.transient);
+        for (u32 i = 0; i < jobs.count(); i++) {
+            ApplyFramebufferJob* job = &jobs[i];
+            job->id = i;
+            job->src = &sample_buffer->shadow;
+            job->dest = &dest_slice;
+            job->dest_rect = rects[i];
+            Platform->add_work_queue_entry(thread_context->queue, execute_apply_frame_buffer_job, job);
+        }
+
+        Platform->complete_all_work(thread_context);
+    }
 }
 
 extern "C" __declspec(dllexport) RENDERER_GET_COLOR(win32_renderer_get_color) {
