@@ -787,9 +787,9 @@ extern "C" __declspec(dllexport) RENDERER_ADD_TEXTURE(win32_renderer_add_texture
 auto execute_render_commands(i32 job_id, RenderGroup* group, //
     i32* command_render_order,                               //
     Tile* tile,                                              //
-    FrameBuffer* framebuffer) -> void {
+    FrameBuffer* framebuffer, bool shadow) -> void {
 
-    {
+    if (shadow) {
         Temp temp = scratch_begin();
         for (i32 i = 0; i < group->sort_keys.count(); i++) {
             u64 base_address = group->sort_entries_offset[command_render_order[i]];
@@ -845,14 +845,14 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                 auto entry = (RenderEntryTriMesh*)data;
                 if (group->lights.count() > 0) {
                     auto light = group->lights[0];
-                    auto world_to_view = lookAt(light.spot.P, light.spot.P + light.spot.L, vec3(0.0f, 1.0f, 0.0f));
+                    mat4 world_to_shadow_view = lookAt(light.spot.P, light.spot.P + light.spot.L, vec3(0.0f, 1.0f, 0.0f));
                     vec4 P = vec4(light.spot.P, 1.0f);
-                    render_mesh_shadow(      //
-                        &entry->model,       //
-                        entry->instances,    //
-                        world_to_view,       //
-                        group->view_to_clip, //
-                        P,                   //
+                    render_mesh_shadow(       //
+                        &entry->model,        //
+                        entry->instances,     //
+                        world_to_shadow_view, //
+                        group->view_to_clip,  //
+                        P,                    //
                         tile->rect, *framebuffer);
                 }
                 base_address += sizeof(*entry);
@@ -877,7 +877,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
         }
         scratch_end(temp);
     }
-    {
+    else {
         Temp temp = scratch_begin();
         for (i32 i = 0; i < group->sort_keys.count(); i++) {
             u64 base_address = group->sort_entries_offset[command_render_order[i]];
@@ -927,24 +927,24 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                 attr.uv[1] = entry->uv[1];
                 attr.uv[2] = entry->uv[2];
 
-                rasterize_triangle(                      //
-                    entry->P0, entry->P1, entry->P2,     //
-                    entry->color, attr,                  //
-                    {}, {}, {},                          //
-                    tile->rect, *framebuffer, temp.arena //
-                );
+                // rasterize_triangle(                      //
+                //     entry->P0, entry->P1, entry->P2,     //
+                //     entry->color, attr,                  //
+                //     {}, {}, {},                          //
+                //     tile->rect, *framebuffer, temp.arena //
+                // );
                 base_address += sizeof(*entry);
             } break;
             case RenderCommands_RenderEntryFilledTriangle: {
                 TIMED_BLOCK("render_entry_filled_triangle");
                 auto entry = (RenderEntryFilledTriangle*)data;
                 TriangleAttribute attr = {};
-                rasterize_triangle(                      //
-                    entry->P0, entry->P1, entry->P2,     //
-                    entry->color, attr,                  //
-                    {}, {}, {},                          //
-                    tile->rect, *framebuffer, temp.arena //
-                );
+                // rasterize_triangle(                      //
+                //     entry->P0, entry->P1, entry->P2,     //
+                //     entry->color, attr,                  //
+                //     {}, {}, {},                          //
+                //     tile->rect, *framebuffer, temp.arena //
+                // );
                 base_address += sizeof(*entry);
             } break;
             case RenderCommands_RenderEntryShadedTriangle: {
@@ -965,6 +965,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                     group->world_to_view,     //
                     group->view_to_clip,      //
                     group->camera_position,   //
+                                              //                    world_to_shadow_view,     //
                     false, tile->rect, *framebuffer);
                 base_address += sizeof(*entry);
             } break;
@@ -979,6 +980,7 @@ auto execute_render_commands(i32 job_id, RenderGroup* group, //
                     group->world_to_view,      //
                     group->view_to_clip,       //
                     group->camera_position,    //
+                                               //                    world_to_shadow_view,      //
                     true, tile->rect, *framebuffer);
                 base_address += sizeof(*entry);
             } break;
@@ -1017,6 +1019,7 @@ struct RenderTileJob {
     i32* command_render_order;
     Tile* tile;
     FrameBuffer* framebuffer;
+    bool shadow;
 };
 
 static PLATFORM_WORK_QUEUE_CALLBACK(execute_render_tile_job) {
@@ -1027,7 +1030,7 @@ static PLATFORM_WORK_QUEUE_CALLBACK(execute_render_tile_job) {
     Assert(job->group);
 
     TIMED_BLOCK("execute_render_commands");
-    execute_render_commands(job->id, job->group, job->command_render_order, job->tile, job->framebuffer);
+    execute_render_commands(job->id, job->group, job->command_render_order, job->tile, job->framebuffer, job->shadow);
     MemoryBarrier(); // TODO: remove?
 }
 
@@ -1036,23 +1039,38 @@ extern "C" __declspec(dllexport) RENDERER_RENDER(win32_renderer_render) {
     Temp temp = scratch_begin();
     FrameBuffer* buffer = &state.frame_buffers[handle.v];
     i32* command_render_order = merge_sort_indices(group->sort_keys.data(), group->sort_keys.count(), temp.arena);
-    Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), temp.arena);
 
-    for (u32 i = 0; i < buffer->tiles.count(); i++) {
-        RenderTileJob* job = &render_tile_jobs[i];
-        job->id = i;
-        job->tile = &buffer->tiles[i];
-        job->group = group;
-        job->command_render_order = command_render_order;
-        job->framebuffer = buffer;
+    {
+        Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), temp.arena);
+        for (u32 i = 0; i < buffer->tiles.count(); i++) {
+            RenderTileJob* job = &render_tile_jobs[i];
+            job->id = i;
+            job->tile = &buffer->tiles[i];
+            job->group = group;
+            job->command_render_order = command_render_order;
+            job->framebuffer = buffer;
+            job->shadow = true;
 
-        Platform->add_work_queue_entry(thread_context->queue, execute_render_tile_job, job);
+            Platform->add_work_queue_entry(thread_context->queue, execute_render_tile_job, job);
+        }
+
+        Platform->complete_all_work(thread_context);
     }
+    {
+        Array<RenderTileJob> render_tile_jobs = Array<RenderTileJob>::create(buffer->tiles.count(), temp.arena);
+        for (u32 i = 0; i < buffer->tiles.count(); i++) {
+            RenderTileJob* job = &render_tile_jobs[i];
+            job->id = i;
+            job->tile = &buffer->tiles[i];
+            job->group = group;
+            job->command_render_order = command_render_order;
+            job->framebuffer = buffer;
+            job->shadow = false;
 
-    Platform->complete_all_work(thread_context);
+            Platform->add_work_queue_entry(thread_context->queue, execute_render_tile_job, job);
+        }
 
-    for (u32 i = 0; i < buffer->tiles.count(); i++) {
-        buffer->tiles[i].is_dirty = true;
+        Platform->complete_all_work(thread_context);
     }
 
     scratch_end(temp);

@@ -80,6 +80,21 @@ struct TriangleAttribute {
     bool shadow;
 };
 
+// Note, z is in view space, whereas x and y are in clip space
+auto inline viewport_to_canvas(f32 x, f32 y, f32 z_view, i32 window_width, i32 window_height) -> vec3 {
+    const f32 new_x = (x * 0.5f + 0.5f) * (window_width);
+    const f32 new_y = (y * 0.5f + 0.5f) * (window_height);
+    return { new_x, new_y, 1 / z_view };
+}
+
+auto inline project_vertex(vec4 v, i32 window_width, i32 window_height) -> vec3 {
+    return viewport_to_canvas(v.x / v.w, v.y / v.w, v.w, window_width, window_height);
+}
+
+auto inline is_inside_view(vec4 p) -> bool {
+    return in_range(-p.w, p.x, p.w) && in_range(-p.w, p.y, p.w) && in_range(-p.w, p.z, p.w);
+}
+
 // TODO: Premultiplied alpha
 auto inline generate_mip_map_texture(u32* data, i32 width, i32 height, MemoryArena* arena) -> Texture {
     Texture result = {};
@@ -694,7 +709,7 @@ auto inline rasterize_triangle(                                    //
     vec4 color,                                                    //
     TriangleAttribute attr,                                        //
     Array<Light> lights, vec4 camera_pos_W,                        //
-    mat4 W_to_clip,                                                //
+    mat4 view_to_clip,                                             //
     Rectangle2i clip_rect, FrameBuffer& buffer, MemoryArena* arena //
     ) -> void {
 
@@ -805,6 +820,23 @@ auto inline rasterize_triangle(                                    //
                         vec4 c_out = {};
                         { // if lights
                             for (auto& light : lights) {
+
+                                mat4 W_to_shadow_view = lookAt(light.spot.P, light.spot.P + light.spot.L, vec3(0.0f, 1.0f, 0.0f));
+                                vec4 P_W_V4 = vec4(P_W, 1.0f);
+                                vec4 P_clip_shadow = P_W_V4 * W_to_shadow_view * view_to_clip;
+                                f32 light_z = F32_MIN;
+                                i32 width = buffer.shadow.width;
+                                i32 height = buffer.shadow.height;
+                                vec3 P = project_vertex(P_clip_shadow, width, height);
+                                {
+                                    if (P.x >= 0 && P.x < width && P.y >= 0 && P.y < height && P_clip_shadow.w > 0) {
+                                        light_z = *buffer.shadow.get_pixel_f32((i32)P.x, (i32)P.y);
+                                    }
+                                }
+                                if (0.005f < light_z - P.z) {
+                                    continue;
+                                }
+
                                 vec4 s_diff = srgb_to_linear1(light.color);
                                 vec4 s_spec = srgb_to_linear1(light.color);
 
@@ -1005,20 +1037,6 @@ auto inline rasterize_shaded_triangle_gambetta(vec3 P0, vec3 P1, vec3 P2, f32 h0
     // render_line_gambetta_intensity_internal(P0, P1, h0, h1, color_l1, clip_rect, buffer, arena);
     // render_line_gambetta_intensity_internal(P1, P2, h1, h2, color_l1, clip_rect, buffer, arena);
     // render_line_gambetta_intensity_internal(P2, P0, h2, h0, color_l1, clip_rect, buffer, arena);
-}
-
-auto inline viewport_to_canvas(f32 x, f32 y, f32 z, i32 window_width, i32 window_height) -> vec3 {
-    const f32 new_x = (x * 0.5f + 0.5f) * (window_width);
-    const f32 new_y = (y * 0.5f + 0.5f) * (window_height);
-    return { new_x, new_y, 1 / z };
-}
-
-auto inline project_vertex(vec4 v, i32 window_width, i32 window_height) -> vec3 {
-    return viewport_to_canvas(v.x / v.w, v.y / v.w, v.w, window_width, window_height);
-}
-
-auto inline is_inside_view(vec4 p) -> bool {
-    return in_range(-p.w, p.x, p.w) && in_range(-p.w, p.y, p.w) && in_range(-p.w, p.z, p.w);
 }
 
 enum PlaneIdx : i8 {
@@ -1401,12 +1419,13 @@ auto inline render_mesh_gambetta( //
                     a, b, c, color, clip_rect, buffer, temp.arena);
             }
             else {
-                rasterize_triangle(                             //
-                    a, b, c,                                    //
-                    color,                                      //
-                    clipped_attrs[i],                           //
-                    lights, camera_position,                    //
-                    view_to_clip, clip_rect, buffer, temp.arena //
+                rasterize_triangle(               //
+                    a, b, c,                      //
+                    color,                        //
+                    clipped_attrs[i],             //
+                    lights, camera_position,      //
+                    view_to_clip,                 //
+                    clip_rect, buffer, temp.arena //
                 );
             }
         }
